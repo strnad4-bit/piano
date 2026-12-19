@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Keyboard connection test</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d2326; --soft: #566066; --line: #d9d8d1;
+    --accent: #1f5f7a; --on-accent: #ffffff; --good: #22693f; --bad: #a3341f;
+    --white-key: #ffffff; --black-key: #23292c; --lit: #e08a1e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181a; --card: #1d2326; --ink: #eceae4; --soft: #a5adb0; --line: #343c40;
+      --accent: #7fc1dc; --on-accent: #10242d; --good: #7fcf9d; --bad: #f09a86;
+      --white-key: #e9e7e1; --black-key: #0b0e0f; --lit: #f2a33c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 56px; }
+  h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .soft { color: var(--soft); }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; margin-top: 16px;
+  }
+  button {
+    font: inherit; font-weight: 600; min-height: 48px; padding: 10px 18px; border-radius: 10px;
+    border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer;
+  }
+  button.main { background: var(--accent); color: var(--on-accent); }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--lit); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+  .status { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  .status:empty { display: none; }
+  .good { color: var(--good); }
+  .bad { color: var(--bad); }
+  .note { display: flex; align-items: baseline; gap: 14px; min-height: 3.6rem; }
+  .note strong { font-size: 2.6rem; line-height: 1.2; }
+  .keys { position: relative; height: 64px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 4px 0 14px; }
+  .keys i { position: absolute; top: 0; display: block; }
+  .keys .w { height: 100%; background: var(--white-key); border-right: 1px solid #b9b7af; }
+  .keys .b { height: 60%; background: var(--black-key); z-index: 1; }
+  .keys .on { background: var(--lit); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+  dt { color: var(--soft); }
+  dd { margin: 0; font-weight: 600; }
+  .pad {
+    display: block; width: 100%; min-height: 120px; font-size: 1.15rem;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .pad.hit { background: var(--lit); color: #1d2326; border-color: var(--lit); }
+  textarea {
+    width: 100%; min-height: 260px; padding: 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); font: 14px/1.5 ui-monospace, Consolas, monospace; resize: vertical;
+  }
+  ul { margin: 8px 0 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Keyboard connection test</h1>
+  <p class="soft">Turn the Yamaha on and plug in the cable first. Then go through the four steps and copy the result at the end.</p>
+
+  <section aria-labelledby="h-connect">
+    <h2 id="h-connect">1. Connect</h2>
+    <p>Tap the button. If Chrome asks about MIDI devices, choose Allow.</p>
+    <button class="main" id="connect" type="button">Connect the keyboard</button>
+    <p class="status" id="connect-status" role="status"></p>
+    <div id="connect-help" class="soft"></div>
+  </section>
+
+  <section aria-labelledby="h-keys">
+    <h2 id="h-keys">2. Press some keys</h2>
+    <p>Press the lowest key, then the highest. Then play one key softly, one loudly, and three keys together.</p>
+    <div class="note" aria-live="off"><strong id="note-name">–</strong><span class="soft" id="note-info">Waiting for a key</span></div>
+    <div class="keys" id="keys" aria-hidden="true"></div>
+    <dl>
+      <dt>Lowest key so far</dt><dd id="low">–</dd>
+      <dt>Highest key so far</dt><dd id="high">–</dd>
+      <dt>Softest and loudest</dt><dd id="velocity">–</dd>
+      <dt>Most keys at once</dt><dd id="together">–</dd>
+    </dl>
+  </section>
+
+  <section aria-labelledby="h-sound">
+    <h2 id="h-sound">3. Sound</h2>
+    <p>Keep the cable plugged in and turn the volume up on both.</p>
+    <button class="main" id="play" type="button">Play three notes</button>
+    <p style="margin-top:16px">Where did the sound come from?</p>
+    <div class="row" id="where">
+      <button type="button" aria-pressed="false" data-value="this device">This device</button>
+      <button type="button" aria-pressed="false" data-value="the Yamaha">The Yamaha</button>
+      <button type="button" aria-pressed="false" data-value="nowhere">I heard nothing</button>
+    </div>
+    <p>Now tap here several times. Does the sound follow your finger?</p>
+    <button class="pad" id="feel-pad" type="button" disabled>Play the three notes first</button>
+    <div class="row" id="feel" style="margin-top:12px">
+      <button type="button" aria-pressed="false" data-value="instant">Instantly</button>
+      <button type="button" aria-pressed="false" data-value="slightly late">Slightly late</button>
+      <button type="button" aria-pressed="false" data-value="clearly late">Clearly late</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-timing">
+    <h2 id="h-timing">4. Timing</h2>
+    <p>You will hear 16 steady clicks. Listen to the first four, then tap along on the pad until they stop. Run it a second time using any key on the Yamaha.</p>
+    <button class="main" id="timing" type="button">Start the clicks</button>
+    <p class="status" id="timing-status" role="status"></p>
+    <button class="pad" id="tap-pad" type="button" style="margin-top:12px">Tap here with the clicks</button>
+    <dl style="margin-top:12px">
+      <dt>On the screen</dt><dd id="timing-screen">Not done</dd>
+      <dt>On the Yamaha</dt><dd id="timing-keyboard">Not done</dd>
+    </dl>
+  </section>
+
+  <section aria-labelledby="h-result">
+    <h2 id="h-result">Result</h2>
+    <p>Nothing is sent anywhere. Copy this text and paste it to Claude.</p>
+    <textarea id="report" readonly aria-label="Test result"></textarea>
+    <button class="main" id="copy" type="button" style="margin-top:12px">Copy the result</button>
+    <p class="status" id="copy-status" role="status"></p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// ---------- What we learn during the test ----------
+const result = {
+  device: "unknown", midi: "not tried", inputs: [], reconnects: 0, signal: false,
+  low: null, high: null, velMin: null, velMax: null, together: 0, channels: new Set(),
+  where: "not answered", feel: "not answered", timing: { screen: null, keyboard: null, "computer key": null },
+};
+
+// ---------- Note names: Czech (h = English B), middle C = c¹ ----------
+const NAMES = ["c", "cis", "d", "dis", "e", "f", "fis", "g", "gis", "a", "ais", "h"];
+const SUP = ["", "¹", "²", "³", "⁴", "⁵"];
+function noteName(midi) {
+  const name = NAMES[midi % 12], octave = Math.floor(midi / 12);
+  if (octave >= 5) return name + (SUP[octave - 4] || "");
+  if (octave === 4) return name;
+  const upper = name[0].toUpperCase() + name.slice(1);
+  return octave === 3 ? upper : upper + "₁₂₃"[2 - octave];
+}
+
+// ---------- Small picture of the 61 keys ----------
+const FIRST = 36, LAST = 96, keyEls = new Map();
+(function drawKeys() {
+  const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+  const whites = 36, w = 100 / whites;
+  let x = 0;
+  for (let m = FIRST; m <= LAST; m++) {
+    const el = document.createElement("i");
+    if (isBlack(m)) {
+      el.className = "b"; el.style.width = w * 0.6 + "%"; el.style.left = x * w - w * 0.3 + "%";
+    } else {
+      el.className = "w"; el.style.width = w + "%"; el.style.left = x * w + "%"; x++;
+    }
+    keyEls.set(m, el); $("keys").append(el);
+  }
+})();
+
+// ---------- 1. Connection ----------
+let access = null, wasConnected = false, lostConnection = false;
+
+function say(id, text, kind) {
+  $(id).textContent = text;
+  $(id).className = "status" + (kind ? " " + kind : "");
+}
+function help(lines) {
+  $("connect-help").replaceChildren();
+  if (!lines.length) return;
+  const ul = document.createElement("ul");
+  for (const line of lines) { const li = document.createElement("li"); li.textContent = line; ul.append(li); }
+  $("connect-help").append(ul);
+}
+
+async function connect() {
+  if (!window.isSecureContext) {
+    result.midi = "page not opened over https";
+    say("connect-status", "This page has to be opened with an https address.", "bad");
+    return report();
+  }
+  if (!navigator.requestMIDIAccess) {
+    result.midi = "not supported by this browser";
+    say("connect-status", "This browser can't read a keyboard. Open this page in Chrome.", "bad");
+    return report();
+  }
+  $("connect").disabled = true;
+  result.midi = "asked, no answer yet";
+  say("connect-status", "Waiting for Chrome…");
+  const slow = setTimeout(() => {
+    help(["If you see no question from Chrome, tap the icon to the left of the address, open Permissions and allow MIDI devices. Then reload the page."]);
+  }, 12000);
+  try {
+    access = await navigator.requestMIDIAccess();
+    access.onstatechange = refreshInputs;
+    refreshInputs();
+  } catch (err) {
+    result.midi = "refused (" + err.name + ")";
+    say("connect-status", "Chrome did not allow access to the keyboard.", "bad");
+    help(["Tap the icon to the left of the address, open Permissions and allow MIDI devices.", "Then reload this page and try again."]);
+  } finally {
+    clearTimeout(slow);
+    $("connect").disabled = false;
+    report();
+  }
+}
+
+function refreshInputs() {
+  const inputs = [...access.inputs.values()].filter((i) => i.state === "connected");
+  for (const input of inputs) input.onmidimessage = onMidi;
+  if (inputs.length) {
+    if (lostConnection) { result.reconnects++; lostConnection = false; }
+    wasConnected = true;
+    result.midi = "keyboard found";
+    result.inputs = inputs.map((i) => [i.manufacturer, i.name].filter(Boolean).join(" ") || "unnamed device");
+    say("connect-status", "Chrome sees: " + result.inputs.join(", "), "good");
+    help(result.reconnects
+      ? ["Reconnecting works."]
+      : ["Optional: unplug the cable and plug it back in. This line should change both times."]);
+    $("connect").textContent = "Check again";
+  } else if (wasConnected) {
+    lostConnection = true;
+    clearHeld();
+    say("connect-status", "The keyboard was disconnected.", "bad");
+    help(["Plug the cable back in. It should be found again by itself."]);
+  } else {
+    result.midi = "allowed, but no keyboard found";
+    say("connect-status", "Chrome is allowed, but it sees no keyboard.", "bad");
+    help([
+      "Check that the Yamaha is switched on.",
+      "Unplug the cable and plug it in again. The keyboard should then appear here by itself.",
+      "Close other music apps that may be using the keyboard.",
+      "Still nothing? Skip to the result and copy it. That is useful to know too.",
+    ]);
+    $("connect").textContent = "Check again";
+  }
+  report();
+}
+
+// ---------- 2. Keys ----------
+const held = new Set();
+function clearHeld() {
+  for (const n of held) keyEls.get(n)?.classList.remove("on");
+  held.clear();
+}
+
+function onMidi(e) {
+  const [status, note, velocity] = e.data;
+  if (!result.signal) { result.signal = true; report(); }
+  const type = status & 0xf0;
+  if (status >= 0xf0 || (type !== 0x90 && type !== 0x80)) return;  // ignore keep-alive, clock, pedal
+  if (type === 0x90 && velocity > 0) {
+    held.add(note);
+    keyEls.get(note)?.classList.add("on");
+    result.channels.add((status & 0x0f) + 1);
+    result.low = result.low === null ? note : Math.min(result.low, note);
+    result.high = result.high === null ? note : Math.max(result.high, note);
+    result.velMin = result.velMin === null ? velocity : Math.min(result.velMin, velocity);
+    result.velMax = result.velMax === null ? velocity : Math.max(result.velMax, velocity);
+    result.together = Math.max(result.together, held.size);
+    $("note-name").textContent = noteName(note);
+    $("note-info").textContent = "key number " + note + ", loudness " + velocity + " of 127";
+    $("low").textContent = noteName(result.low) + (result.low === FIRST ? " ✓" : "");
+    $("high").textContent = noteName(result.high) + (result.high === LAST ? " ✓" : "");
+    $("velocity").textContent = result.velMin + " and " + result.velMax;
+    $("together").textContent = result.together;
+    recordTap("keyboard", e.timeStamp);
+    report();
+  } else {
+    held.delete(note);
+    keyEls.get(note)?.classList.remove("on");
+  }
+}
+
+// ---------- 3. Sound ----------
+let ctx = null;
+async function audio() {
+  if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
+  if (ctx.state !== "running") await ctx.resume();
+  return ctx;
+}
+function tone(freq, when, length = 0.9, type = "triangle", level = 0.5) {
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.004);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + length);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(when); osc.stop(when + length + 0.02);
+  return osc;
+}
+
+$("play").addEventListener("click", async () => {
+  await audio();
+  const t = ctx.currentTime + 0.1;
+  [261.63, 329.63, 392.0].forEach((f, i) => tone(f, t + i * 0.45));
+  $("feel-pad").disabled = false;
+  $("feel-pad").textContent = "Tap here";
+  report();
+});
+
+function flash(pad) { pad.classList.add("hit"); setTimeout(() => pad.classList.remove("hit"), 90); }
+$("feel-pad").addEventListener("pointerdown", (e) => {
+  if (!ctx || e.target.disabled) return;
+  tone(523.25, ctx.currentTime, 0.4);
+  flash(e.target);
+});
+
+function choice(groupId, key) {
+  $(groupId).addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    for (const b of $(groupId).children) b.setAttribute("aria-pressed", String(b === button));
+    result[key] = button.dataset.value;
+    report();
+  });
+}
+choice("where", "where");
+choice("feel", "feel");
+
+// ---------- 4. Timing ----------
+const CLICKS = 16, LISTEN = 4, GAP = 60 / 90;
+let run = null;
+
+// Event times and performance.now() share one clock. Guard against devices that report something else.
+function recordTap(source, stamp) {
+  if (!run) return;
+  const now = performance.now();
+  run.taps.push({ source, time: Math.abs(now - stamp) < 1000 ? stamp : now });
+}
+
+async function startTiming() {
+  if (run) return finishTiming(true);
+  $("timing").textContent = "Stop";
+  run = { taps: [], oscs: [], clock: Infinity };   // taken before the wait, so a double tap can't start two runs
+  const mine = run;
+  await audio();
+  if (run !== mine) return;
+  const first = ctx.currentTime + 0.8;
+  run.beats = Array.from({ length: CLICKS }, (_, i) => first + i * GAP);
+  run.oscs = run.beats.map((t) => tone(1100, t, 0.06, "square", 0.35));
+  // The audio clock moves in small steps, so the smallest difference seen is the most accurate one.
+  run.timer = setInterval(() => {
+    run.clock = Math.min(run.clock, performance.now() - ctx.currentTime * 1000);
+    const beat = Math.floor((ctx.currentTime - first) / GAP) + 1;
+    say("timing-status", beat < LISTEN ? "Listen…" : "Tap along…");
+    if (ctx.currentTime > run.beats[CLICKS - 1] + 0.6) finishTiming(false);
+  }, 20);
+  say("timing-status", "Listen…");
+}
+
+function median(list) {
+  const s = [...list].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function analyse(taps, beats, clock) {
+  const offsets = [];
+  for (const beat of beats.slice(LISTEN)) {
+    const at = beat * 1000 + clock;
+    const near = taps.map((t) => t.time - at).filter((d) => Math.abs(d) < GAP * 500);
+    if (near.length) offsets.push(near.reduce((a, b) => (Math.abs(a) <= Math.abs(b) ? a : b)));
+  }
+  if (offsets.length < 8) return null;
+  const middle = median(offsets);
+  return { offset: Math.round(middle), wobble: Math.round(median(offsets.map((o) => Math.abs(o - middle)))), taps: offsets.length };
+}
+const describe = (r) => Math.abs(r.offset) + " ms " + (r.offset < 0 ? "early" : "late") + ", varies by about " + r.wobble + " ms";
+
+function finishTiming(stopped) {
+  clearInterval(run.timer);
+  if (stopped) for (const o of run.oscs) { try { o.stop(); } catch { /* already finished */ } }
+  const { taps, beats, clock } = run;
+  run = null;
+  $("timing").textContent = "Start the clicks";
+  if (stopped) return say("timing-status", "Stopped.");
+  let saved = 0;
+  for (const source of Object.keys(result.timing)) {
+    const r = analyse(taps.filter((t) => t.source === source), beats, clock);
+    if (!r) continue;
+    result.timing[source] = r; saved++;
+    if (source !== "keyboard") $("timing-screen").textContent = describe(r);
+    else $("timing-keyboard").textContent = describe(r);
+  }
+  say("timing-status", saved ? "Saved." : "Too few taps matched the clicks. Try again and tap once for each click.", saved ? "good" : "bad");
+  report();
+}
+
+$("timing").addEventListener("click", startTiming);
+$("tap-pad").addEventListener("pointerdown", (e) => { recordTap("screen", e.timeStamp); flash(e.target); });
+addEventListener("keydown", (e) => {
+  if (!run || e.code !== "Space") return;
+  e.preventDefault();
+  if (!e.repeat) { recordTap("computer key", e.timeStamp); flash($("tap-pad")); }
+});
+addEventListener("keyup", (e) => { if (run && e.code === "Space") e.preventDefault(); });
+for (const id of ["feel-pad", "tap-pad"]) $(id).addEventListener("contextmenu", (e) => e.preventDefault());
+
+// ---------- Result ----------
+const ms = (seconds) => (typeof seconds === "number" ? Math.round(seconds * 1000) + " ms" : "unknown");
+function report() {
+  const r = result, t = r.timing;
+  const key = (n) => (n === null ? "not pressed" : noteName(n) + " (" + n + ")");
+  const lines = [
+    "Keyboard connection test",
+    "Device: " + r.device,
+    "Keyboard: " + r.midi + (r.inputs.length ? " – " + r.inputs.join(", ") : ""),
+    "Signal received: " + (r.signal ? "yes" : "no") + ", reconnected: " + r.reconnects + "x",
+    "Lowest key: " + key(r.low) + ", highest key: " + key(r.high),
+    "Loudness: " + (r.velMin === null ? "no keys yet" : r.velMin + " to " + r.velMax) + ", keys at once: " + r.together +
+      ", channels: " + ([...r.channels].sort((a, b) => a - b).join(" ") || "none"),
+    "Sound came from: " + r.where,
+    "Sound follows finger: " + r.feel,
+    "Chrome's delay estimate: " + (ctx ? "base " + ms(ctx.baseLatency) + ", output " + ms(ctx.outputLatency) : "no sound played yet"),
+    "Timing on screen: " + (t.screen ? describe(t.screen) + " (" + t.screen.taps + " taps)" : "not done"),
+    "Timing on Yamaha: " + (t.keyboard ? describe(t.keyboard) + " (" + t.keyboard.taps + " taps)" : "not done"),
+  ];
+  if (t["computer key"]) lines.push("Timing on computer key: " + describe(t["computer key"]) + " (" + t["computer key"].taps + " taps)");
+  $("report").value = lines.join("\n");
+}
+
+$("copy").addEventListener("click", async () => {
+  report();
+  try {
+    await navigator.clipboard.writeText($("report").value);
+    say("copy-status", "Copied.", "good");
+  } catch {
+    $("report").focus(); $("report").select();
+    say("copy-status", "The text is selected. Copy it with a long press.");
+  }
+});
+
+$("connect").addEventListener("click", connect);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { clearHeld(); if (run?.beats) finishTiming(true); }
+  else if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+});
+
+(async function describeDevice() {
+  const version = (navigator.userAgent.match(/(SamsungBrowser|Edg|Firefox|Chrome)\/(\d+)/) || []).slice(1).join(" ");
+  let system = navigator.platform || "unknown system";
+  try {
+    const d = await navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]);
+    system = [d.platform, d.platformVersion, d.model].filter(Boolean).join(" ");
+  } catch { /* older or other browser: keep the basic name */ }
+  result.device = system + ", " + (version || "unknown browser") + ", screen " + innerWidth + "×" + innerHeight;
+  report();
+})();
+report();
+</script>
+</body>
+</html>
