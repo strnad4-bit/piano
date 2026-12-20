@@ -60,6 +60,8 @@ export function readBackup(text) {
     (e.k === "u" && ITEMS.has(e.i)) ||
     (e.k === "p" && part(e.l, LEVELS.length) && e.l > 0 && ["T", "B"].includes(e.c) && part(e.n, 99) && e.n > 0 && part(e.p, e.n) && part(e.r, e.p) && part(e.e, 999) && (e.ms === null || number(e.ms))) ||
     (e.k === "g" && ["T", "B"].includes(e.c) && SIZES.includes(e.n) && number(e.ms) && e.ms > 0 && e.ms < 60000 && typeof e.ok === "boolean" && part(e.r, e.n) && (e.rt === null || number(e.rt))) ||
+    (e.k === "m" && typeof e.s === "string" && e.s.length < 40 && ["R", "L", "B"].includes(e.h) && part(e.l, 3) && ["w", "t"].includes(e.w) && part(e.sp, 100) &&
+      part(e.n, 9999) && e.n > 0 && part(e.r, e.n) && part(e.a, 999) && part(e.b, 999) && (e.ms === null || number(e.ms))) ||
     (e.k === "s" && number(e.sec) && number(e.n))
   )).map((e) => {
     const { id, t, k } = e;
@@ -68,6 +70,7 @@ export function readBackup(text) {
       return number(e.ms) ? { ...answer, ms: e.ms } : answer;
     }
     if (k === "g") return { id, t, k, c: e.c, n: e.n, ms: e.ms, ok: e.ok, r: e.r, rt: e.rt };
+    if (k === "m") return { id, t, k, s: e.s, h: e.h, l: e.l, w: e.w, sp: e.sp, n: e.n, r: e.r, a: e.a, b: e.b, ms: e.ms };
     if (k === "p") return { id, t, k, l: e.l, c: e.c, n: e.n, p: e.p, r: e.r, e: e.e, ms: e.ms };
     return k === "u" ? { id, t, k, i: e.i } : { id, t, k, sec: e.sec, n: e.n };
   });

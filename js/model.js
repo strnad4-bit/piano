@@ -45,6 +45,7 @@ export class Model {
     this.ids = new Set();
     this.phrases = [];
     this.groups = [];
+    this.songs = [];
     for (const e of events) this.add(e);
   }
 
@@ -55,6 +56,7 @@ export class Model {
     if (e.k === "u") this.unlocked.add(e.i);
     if (e.k === "p") this.phrases.push(e);
     if (e.k === "g") this.groups.push(e);
+    if (e.k === "m") this.songs.push(e);
     if (e.k !== "a") return true;
     const item = this.byItem.get(e.i);
     if (!item) return true;

@@ -38,9 +38,13 @@ export function bassClef(parent, x, y) {
   el("circle", { class: "fill", cx: 16.4, cy: 5, r: 1.9 }, g);
 }
 
-function accidental(parent, acc, x, y) {
+/** A sharp (acc > 0), flat (acc < 0) or natural (acc = 0) centred on (x, y). */
+export function accidental(parent, acc, x, y) {
   const g = el("g", { class: "acc", transform: `translate(${x} ${y})` }, parent);
-  if (acc > 0) {
+  if (acc === 0) {
+    el("path", { class: "thin", d: "M -3,-12 V 6 M 3,-6 V 12" }, g);
+    el("path", { class: "thick", d: "M -3,-2.4 L 3,-4.4 M -3,4.4 L 3,2.4" }, g);
+  } else if (acc > 0) {
     el("path", { class: "thin", d: "M -2,-11 V 13 M 2,-13 V 11" }, g);
     el("path", { class: "thick", d: "M -4.6,-3 L 4.6,-6 M -4.6,6 L 4.6,3" }, g);
   } else {
@@ -57,7 +61,7 @@ function ledgerLines(parent, clef, step, x) {
 const line = (parent, x1, x2, y, cls) => el("line", { class: cls, x1, x2, y1: y, y2: y }, parent);
 
 // Where the sharps and flats of a key signature sit, in order (fis cis gis …, b es as …)
-const SIGNATURE = {
+export const SIGNATURE = {
   T: { sharp: [45, 42, 46, 43, 40, 44, 41], flat: [41, 44, 40, 43, 39, 42, 38] },
   B: { sharp: [31, 28, 32, 29, 26, 30, 27], flat: [27, 30, 26, 29, 25, 28, 24] },
 };

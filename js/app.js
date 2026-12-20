@@ -12,6 +12,8 @@ import { Model, dayOf, weekStart, median, limitsOf } from "./model.js";
 import { Keyboard } from "./keyboard.js";
 import { drawStaff, staffRange } from "./staff.js";
 import { runSession, runCheck, lineToTry } from "./practice.js";
+import { songList, songPage, runSong, decode, encode } from "./song-play.js";
+import { allSongs } from "./songs.js";
 import * as store from "./store.js";
 import * as sound from "./sound.js";
 import * as midi from "./midi.js";
@@ -19,6 +21,7 @@ import * as midi from "./midi.js";
 const root = document.getElementById("app");
 const app = { model: new Model(), settings: {}, log, save };
 let current = null;                 // the running practice screen, if any
+let leavePage = null;               // what a plain page needs to stop when it is left
 let lastSummary = null, lastCheck = null, installPrompt = null, newVersion = null;
 
 // ---------- Saving ----------
@@ -32,11 +35,13 @@ function log(event) {
 function save(key, value) { app.settings[key] = value; return store.saveSetting(key, value); }
 
 // ---------- Navigation: every screen has its own address, so the phone's back button works ----------
-const screens = { "": home, check: checkStart, ready, practise: choose, session, result, progress, settings, delay };
+const screens = { "": home, check: checkStart, ready, practise: choose, session, result, progress, settings, delay, songs, song, play };
 const go = (name) => { if (location.hash.slice(1) === name) show(); else location.hash = name; };
 function show() {
   current?.close();
   current = null;
+  leavePage?.();
+  leavePage = null;
   const [name, arg] = location.hash.slice(1).split("/");
   (screens[name] ?? home)(arg);
   document.body.classList.toggle("playing", current !== null);
@@ -45,7 +50,7 @@ function show() {
 window.addEventListener("hashchange", show);
 
 const link = (text, name, note) => h("a", { class: "item", href: "#" + name }, h("span", {}, text), note ? h("small", {}, note) : null);
-const back = (title) => h("header", { class: "top" }, h("a", { href: "#", class: "back" }, "Back"), h("h1", {}, title));
+const back = (title, to = "") => h("header", { class: "top" }, h("a", { href: "#" + to, class: "back" }, "Back"), h("h1", {}, title));
 const page = (...children) => fill(root, h("main", { class: "page" }, ...children));
 
 // ---------- Home ----------
@@ -80,7 +85,7 @@ function home() {
       theoryLine(model),
       model.phrases.length ? h("p", {}, `Phrases: level ${model.phraseLevel()} of ${PHRASE_LEVELS.length}, ${PHRASE_LEVELS[model.phraseLevel() - 1].title.toLowerCase()}.`) : null),
     h("nav", { class: "list" },
-      link("Practise one thing", "practise"), link("Progress", "progress"), link("Settings", "settings", midi.status.state === "connected" ? "Keyboard connected" : "")),
+      link("Practise one thing", "practise"), link("Songs", "songs", plural(allSongs().length, "song")), link("Progress", "progress"), link("Settings", "settings", midi.status.state === "connected" ? "Keyboard connected" : "")),
     notices(),
   );
 }
@@ -188,6 +193,15 @@ function choose() {
 
 const speedChoice = (key, speeds) => h("fieldset", {}, h("legend", {}, "Speed of the click"), h("div", { class: "options" }, Object.entries(speeds).map(([value, bpm]) =>
   h("label", {}, h("input", { type: "radio", name: key, value, checked: (app.settings[key] ?? "medium") === value, onchange: () => save(key, value) }), h("span", {}, cap(value), h("small", {}, bpm + " a minute"))))));
+
+// ---------- Songs ----------
+function songs() { songList(app, { page, back }); }
+function song(id) { leavePage = songPage(app, id, { page, back: (title) => back(title, "songs"), go })?.close ?? null; }
+function play(arg) {
+  const setup = decode(arg);
+  if (!setup) return go("songs");
+  begin(() => runSong(app, root, setup, { leave: () => history.back(), again: (s) => location.replace("#play/" + encode(s)) }));
+}
 
 function delay() {
   begin(() => runDelayCheck(app, root, () => location.replace("#settings")));
