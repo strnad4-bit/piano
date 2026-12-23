@@ -1,13 +1,6 @@
-// Draws the grand staff as SVG. One staff space is 10 units; y = 0 is the top treble line.
+// The signs of written music as SVG: clefs, accidentals and key signatures. One staff space is 10 units.
 
 const NS = "http://www.w3.org/2000/svg";
-const BASS_TOP = 100;                           // y of the top bass line
-const CLEF = {
-  T: { topStep: 45, offset: 0, middle: 41 },    // top line f², middle line h¹
-  B: { topStep: 33, offset: BASS_TOP, middle: 29 },
-};
-export const noteY = (clef, step) => CLEF[clef].offset + (CLEF[clef].topStep - step) * 5;
-
 export function el(name, attrs, parent) {
   const node = document.createElementNS(NS, name);
   for (const key in attrs) node.setAttribute(key, attrs[key]);
@@ -53,67 +46,8 @@ export function accidental(parent, acc, x, y) {
   }
 }
 
-function ledgerLines(parent, clef, step, x) {
-  const { topStep } = CLEF[clef], bottomStep = topStep - 8;
-  for (let s = topStep + 2; s <= step; s += 2) line(parent, x - 11, x + 11, noteY(clef, s), "ledger");
-  for (let s = bottomStep - 2; s >= step; s -= 2) line(parent, x - 11, x + 11, noteY(clef, s), "ledger");
-}
-const line = (parent, x1, x2, y, cls) => el("line", { class: cls, x1, x2, y1: y, y2: y }, parent);
-
 // Where the sharps and flats of a key signature sit, in order (fis cis gis …, b es as …)
 export const SIGNATURE = {
   T: { sharp: [45, 42, 46, 43, 40, 44, 41], flat: [41, 44, 40, 43, 39, 42, 38] },
   B: { sharp: [31, 28, 32, 29, 26, 30, 27], flat: [27, 30, 26, 29, 25, 28, 24] },
 };
-const SIGN_X = 67, SIGN_GAP = 10;
-/** Room a key signature takes after the clefs: fifths > 0 sharps, < 0 flats. */
-export const signatureWidth = (fifths) => (fifths ? Math.abs(fifths) * SIGN_GAP + 9 : 0);
-function signature(parent, fifths) {
-  const g = el("g", { class: "signature" }, parent);
-  for (const clef of ["T", "B"]) {
-    SIGNATURE[clef][fifths > 0 ? "sharp" : "flat"].slice(0, Math.abs(fifths))
-      .forEach((step, i) => accidental(g, Math.sign(fifths), SIGN_X + i * SIGN_GAP, noteY(clef, step)));
-  }
-}
-
-/**
- * notes: [{ clef, step, acc, state }] left to right; state is "", "now", "done", "right" or "wrong".
- * A "wrong" note is drawn just after the one before it and takes no space of its own.
- * range: { top, bottom } in y units keeps the size steady from one card to the next.
- * key: sharps (> 0) or flats (< 0) at the start. width: to make a card narrower or wider than the notes need.
- */
-export function drawStaff(notes, { range, spacing = 46, label = "Two staves", key = 0, width: wanted = null } = {}) {
-  const ys = notes.map((n) => noteY(n.clef, n.step));
-  const top = Math.min(-20, ...ys.map((y) => y - 14), range?.top ?? 0);
-  const bottom = Math.max(152, ...ys.map((y) => y + 14), range?.bottom ?? 0);
-  const count = notes.filter((n) => n.state !== "wrong").length;
-  const shift = signatureWidth(key), width = wanted ?? Math.max(190, 92 + shift + count * spacing);
-  const svg = el("svg", { class: "staff", viewBox: `0 ${top} ${width} ${bottom - top}`, role: "img", "aria-label": label });
-
-  for (const start of [0, BASS_TOP]) for (let i = 0; i < 5; i++) line(svg, 14, width - 6, start + i * 10, "line");
-  el("path", { class: "bar", d: `M 14,0 V ${BASS_TOP + 40} M ${width - 6},0 V ${BASS_TOP + 40}` }, svg);
-  el("path", { class: "fill", d: "M 9.6,0 C 4,16 11.6,48 3,70 C 11.6,92 4,124 9.6,140 C 0,122 8,92 1.6,70 C 8,48 0,18 9.6,0 Z" }, svg);
-  trebleClef(svg, 35, 30);
-  bassClef(svg, 34, BASS_TOP + 10);
-  if (key) signature(svg, key);
-
-  let x = count === 1 ? 70 + shift + (width - 76 - shift) / 2 : 70 + shift + spacing * 0.6;
-  notes.forEach((n, i) => {
-    if (i) x += n.state === "wrong" ? 30 : spacing;
-    const y = ys[i], { middle, offset, topStep } = CLEF[n.clef];
-    const g = el("g", { class: "note " + (n.state ?? "") }, svg);
-    ledgerLines(g, n.clef, n.step, x);
-    const up = n.step < middle, midY = offset + (topStep - middle) * 5;
-    const end = up ? Math.min(y - 34, midY) : Math.max(y + 34, midY);
-    el("path", { class: "stem", d: up ? `M ${x + 5.7},${y - 1.6} V ${end}` : `M ${x - 5.7},${y + 1.6} V ${end}` }, g);
-    el("ellipse", { class: "fill", cx: x, cy: y, rx: 6.6, ry: 4.5, transform: `rotate(-22 ${x} ${y})` }, g);
-    if (n.acc) accidental(g, n.acc, x - 15, y);
-  });
-  return svg;
-}
-
-/** The vertical space a set of notes needs, so every card in a round has the same size. */
-export function staffRange(notes) {
-  const ys = notes.map((n) => noteY(n.clef, n.step));
-  return { top: Math.min(...ys) - 14, bottom: Math.max(...ys) + 14 };
-}

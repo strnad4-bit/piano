@@ -1,8 +1,5 @@
 // Everything is kept in this browser (IndexedDB). Progress is a log of events that is only ever added to,
 // so backups from several devices can be merged without losing anything.
-import { ITEMS } from "./notes.js";
-import { LEVELS } from "./phrases.js";
-import { SIZES } from "./groups.js";
 
 const NAME = "piano-practice";
 let db = null;
@@ -43,24 +40,29 @@ function write(store, fn) {
   }).catch((err) => { saving = false; console.error("Could not save", err); });
 }
 export const saveSetting = (key, value) => write("settings", (s) => s.put(value, key));
+export const deleteSetting = (key) => write("settings", (s) => s.delete(key));
 export const saveEvents = (events) => write("log", (s) => { for (const e of events) s.put(e); });
-export const deleteLog = () => write("log", (s) => s.clear());
+export const deleteEvents = (ids) => write("log", (s) => { for (const id of ids) s.delete(id); });
 
 // ---------- Backup ----------
 export const makeBackup = (log) => JSON.stringify({ app: NAME, version: 1, saved: new Date().toISOString(), log });
 
-/** Returns the valid events of a backup file. Throws when the file is something else. */
+/**
+ * Returns the valid events of a backup file. Throws when the file is something else.
+ * "m" is a song and "s" practice time; "a", "u", "p" and "g" come from the earlier note training and are kept as they are.
+ */
 export function readBackup(text) {
   const data = JSON.parse(text);
   if (data?.app !== NAME || !Array.isArray(data.log)) throw new Error("Not a backup of this app");
   const number = (v) => typeof v === "number" && Number.isFinite(v);
   const part = (v, of) => Number.isInteger(v) && v >= 0 && v <= of;
+  const item = (v) => typeof v === "string" && /^[A-Z][\w#+/-]{0,15}$/.test(v);
   return data.log.filter((e) => e && typeof e.id === "string" && e.id.length < 60 && number(e.t) && (
-    (e.k === "a" && ITEMS.has(e.i) && typeof e.ok === "boolean" && (e.rt === null || number(e.rt)) && (e.got === null || number(e.got)) && (e.ms == null || number(e.ms))) ||
-    (e.k === "u" && ITEMS.has(e.i)) ||
-    (e.k === "p" && part(e.l, LEVELS.length) && e.l > 0 && ["T", "B"].includes(e.c) && part(e.n, 99) && e.n > 0 && part(e.p, e.n) && part(e.r, e.p) && part(e.e, 999) && (e.ms === null || number(e.ms))) ||
-    (e.k === "g" && ["T", "B"].includes(e.c) && SIZES.includes(e.n) && number(e.ms) && e.ms > 0 && e.ms < 60000 && typeof e.ok === "boolean" && part(e.r, e.n) && (e.rt === null || number(e.rt))) ||
-    (e.k === "m" && typeof e.s === "string" && e.s.length < 40 && ["R", "L", "B"].includes(e.h) && part(e.l, 3) && ["w", "t"].includes(e.w) && part(e.sp, 100) &&
+    (e.k === "a" && item(e.i) && typeof e.ok === "boolean" && (e.rt === null || number(e.rt)) && (e.got === null || number(e.got)) && (e.ms == null || number(e.ms))) ||
+    (e.k === "u" && item(e.i)) ||
+    (e.k === "p" && part(e.l, 9) && e.l > 0 && ["T", "B"].includes(e.c) && part(e.n, 99) && e.n > 0 && part(e.p, e.n) && part(e.r, e.p) && part(e.e, 999) && (e.ms === null || number(e.ms))) ||
+    (e.k === "g" && ["T", "B"].includes(e.c) && part(e.n, 9) && number(e.ms) && e.ms > 0 && e.ms < 60000 && typeof e.ok === "boolean" && part(e.r, e.n) && (e.rt === null || number(e.rt))) ||
+    (e.k === "m" && typeof e.s === "string" && e.s.length < 80 && ["R", "L", "B"].includes(e.h) && part(e.l, 3) && ["w", "t"].includes(e.w) && part(e.sp, 100) &&
       part(e.n, 9999) && e.n > 0 && part(e.r, e.n) && part(e.a, 999) && part(e.b, 999) && (e.ms === null || number(e.ms))) ||
     (e.k === "s" && number(e.sec) && number(e.n))
   )).map((e) => {
@@ -74,4 +76,23 @@ export function readBackup(text) {
     if (k === "p") return { id, t, k, l: e.l, c: e.c, n: e.n, p: e.p, r: e.r, e: e.e, ms: e.ms };
     return k === "u" ? { id, t, k, i: e.i } : { id, t, k, sec: e.sec, n: e.n };
   });
+}
+
+// ---------- Songbooks ----------
+/**
+ * Reads a songbook file: { app, kind: "songbook", id, title, songs: [{ id, title, origin, page, key, meter, bpm, level, notes }] }.
+ * The notes are written as in song-book.js. Throws when the file is something else. Whether the notes can be read is
+ * found out when the songs are built. A songbook is kept with the settings, under "book:" and its id.
+ */
+export function readBook(text) {
+  const data = JSON.parse(text);
+  if (data?.app !== NAME || data.kind !== "songbook" || !Array.isArray(data.songs)) throw new Error("Not a songbook");
+  const id = (v) => typeof v === "string" && /^[a-z0-9-]{1,60}$/.test(v), words = (v) => typeof v === "string" && v.length < 200;
+  const whole = (v, from, to) => Number.isInteger(v) && v >= from && v <= to;
+  if (!id(data.id) || !words(data.title)) throw new Error("Not a songbook");
+  const songs = data.songs.filter((s) => s && id(s.id) && words(s.title) && words(s.origin) && whole(s.page, 0, 9999) && whole(s.key, -6, 6) &&
+    words(s.meter) && whole(s.bpm, 20, 240) && whole(s.level, 1, 5) && typeof s.notes === "string" && s.notes.length < 20000)
+    .map(({ id, title, origin, page, key, meter, bpm, level, notes }) => ({ id, title, origin, page, key, meter, bpm, level, notes }));
+  if (!songs.length) throw new Error("No songs in this songbook");
+  return { id: data.id, title: data.title, songs };
 }

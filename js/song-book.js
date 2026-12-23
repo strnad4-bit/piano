@@ -3,16 +3,23 @@
 //
 // How a song is written, token by token, with spaces in between:
 //   c4q     a note: letter (c d e f g a b, b is the Czech h), then # b or n if printed before the note, octave
-//           (c4 is middle C), and length: w whole, h half, q quarter, e eighth, s sixteenth. A dot after it
+//           (c4 is middle C), and length: w whole, h half, q quarter, e eighth, s sixteenth, and x t T H a
+//           sixteenth, an eighth, a quarter, a half under a 3 (three in the time of two). A dot after it
 //           makes it longer by half, and ~ ties it to the next note. Without a length, the last one goes on.
 //           The key signature and earlier accidentals in the bar count, as on paper: in D major f4 is F sharp.
 //   rq      a rest, with the same lengths
-//   ^G7     a chord name from here on: C, Cm, C7, Cm7, Cdim, F#7, Bb ... (English names: B7 is the Czech H7)
+//   ^G7     a chord name from here on: C, Cm, C7, Cm7, Cdim, F#7, Bb, D/A ... (English names: B7 is the Czech H7)
+//   ^G7@3   the same, but it comes in on beat 3, while a note goes on
 //   |       bar line.  |: and :|  repeat signs.  [1 and [2  first and second ending, at the start of the bar
-//   M3      a new time signature from this bar on (M2 = 2/4, M3 = 3/4, M4 = 4/4)
+//   M3/4    a new time signature from this bar on: 2/4, 3/4, 4/4, 5/4, 6/4, 3/2, 3/8 or 6/8
 // A first bar that is shorter than the rest is an upbeat.
 // A repeat of the whole song for the next verse is left out, so a song is played once.
+//
+// bpm: beats a minute at full speed (a beat is a quarter; in 3/8 an eighth, in 6/8 a dotted quarter), chosen for practice: the busiest bar of a song has at most
+// about 145 notes a minute, as in Ovčáci: a song all in eighths needs a slower beat to feel equally fast.
 
+// More songs can be opened from a file (Settings, Songbooks): see readBook in store.js for its form.
+export const BOOK_TITLE = "Já, písnička I.";
 export const BOOK = [
   {
     id: "ovcaci", title: "Ovčáci, čtveráci", origin: "Czech folk song", page: 48, key: 0, meter: 4, bpm: 96, level: 1,
@@ -20,24 +27,24 @@ export const BOOK = [
             ^C e4q ^G7 d4 ^C c4 rq`,
   },
   {
-    id: "pec", title: "Pec nám spadla", origin: "Czech folk song", page: 51, key: 0, meter: 2, bpm: 100, level: 1,
+    id: "pec", title: "Pec nám spadla", origin: "Czech folk song", page: 51, key: 0, meter: 2, bpm: 72, level: 1,
     notes: `^C g4e e4 e4 e4 | g4 e4 e4 e4 | g4 g4 a4 g4 | ^G7 g4 f4 f4q |
             f4e d4 d4 d4 | f4 d4 d4 d4 | f4 f4 g4 f4 | ^C f4 e4 e4q`,
   },
   {
-    id: "nanynka", title: "Šla Nanynka do zelí", origin: "Czech folk song", page: 64, key: 0, meter: 2, bpm: 100, level: 2,
+    id: "nanynka", title: "Šla Nanynka do zelí", origin: "Czech folk song", page: 64, key: 0, meter: 2, bpm: 72, level: 2,
     notes: `^C e4e e4 e4 e4 | e4 f4 g4q | ^G7 a4e g4 f4q | ^C g4e f4 e4q |
             e4e e4 e4 e4 | e4 f4 g4q | ^G7 a4e g4 f4q | ^C e4q rq |
             g4e g4 a4 g4 | ^G7 d4 d4 d4 re | g4 g4 a4 g4 | ^C e4 e4 e4 re |
             c5 c5 c5 re | ^F a4 a4 a4 re | ^G7 g4 e4 f4 d4 | ^C c4 c4 c4 re`,
   },
   {
-    id: "kolibala", title: "Kolíbala bába čerta", origin: "Czech folk song", page: 36, key: 2, meter: 2, bpm: 80, level: 2,
+    id: "kolibala", title: "Kolíbala bába čerta", origin: "Czech folk song", page: 36, key: 2, meter: 2, bpm: 72, level: 2,
     notes: `^D d4e f4 f4 f4 | d4 f4 f4 f4 | a4 a4 g4 f4 | ^A7 f4 e4 e4q |
             c4e e4 e4 e4 | c4 e4 e4 e4 | g4 g4 f4 e4 | ^D e4 d4 d4q`,
   },
   {
-    id: "prsi", title: "Prší, prší", origin: "Slovak folk song", page: 57, key: 2, meter: 2, bpm: 96, level: 2,
+    id: "prsi", title: "Prší, prší", origin: "Slovak folk song", page: 57, key: 2, meter: 2, bpm: 72, level: 2,
     notes: `^D a4e a4 b4 a4 | a4 a4 b4 a4 | a4 a4 b4 a4 | a4 a4 b4 a4 |:
             ^G g4e g4 g4q | ^D f4e f4 f4q | ^A7 e4e e4 a4 a4 | ^D d4e d4 d4q :|`,
   },
@@ -48,7 +55,7 @@ export const BOOK = [
             [1 ^C e4q f4 g4 | g4 a4 b4 :| [2 ^C e4q f4 g4 | e4h rq`,
   },
   {
-    id: "noviny", title: "Nesem vám noviny", origin: "Czech carol", page: 110, key: 2, meter: 3, bpm: 100, level: 3,
+    id: "noviny", title: "Nesem vám noviny", origin: "Czech carol", page: 110, key: 2, meter: 3, bpm: 84, level: 3,
     notes: `^D a4q a4e f4 ^G b4 g4 | ^D a4q a4e f4 ^G b4 g4 | ^D a4q f4e a4 ^A7 e4 f4 | ^D d4h rq |
             a4q a4e f4 ^G b4 g4 | ^D a4q a4e f4 ^G b4 g4 | ^D a4q f4e a4 ^A7 e4 f4 | ^D d4h rq |
             d4q f4e d4 f4 a4 | d4q f4e d4 ^A7 e4 a3 | ^D d4q f4e d4 f4 a4 | d4q f4e d4 ^A7 e4 a3 |
@@ -76,8 +83,8 @@ export const BOOK = [
             ^D a3h d4q d4 | ^A7 f4h e4q e4 | ^D d4w`,
   },
   {
-    id: "holubicka", title: "Sivá holubičko, kdes byla", origin: "Moravian folk song", page: 58, key: -1, meter: 4, bpm: 80, level: 5,
+    id: "holubicka", title: "Sivá holubičko, kdes byla", origin: "Moravian folk song", page: 58, key: -1, meter: 4, bpm: 72, level: 5,
     notes: `^F f4e c4 a3 c4 f4q ^C7 g4 | ^F a4e. a4s a4q rh | ^C g4e c5 g4 f4 e4q ^G7 d4 | ^C c4e. d4s c4q rh |
-            M3 ^F a4e b4 c5q ^D7 c5 | c5e c5 d5 c5 b4 a4 | ^Gm g4e a4 b4q b4 | ^C7 b4e b4 c5 b4 a4 g4 | ^F c5e. b4s a4q rq`,
+            M3/4 ^F a4e b4 c5q c5 | ^D7 c5e c5 d5 c5 b4 a4 | ^Gm g4e a4 b4q b4 | ^C7 b4e b4 c5 b4 a4 g4 | ^F c5e. b4s a4q rq`,
   },
 ];

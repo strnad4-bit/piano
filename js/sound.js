@@ -51,17 +51,17 @@ function build(midi) {
   return buffer;
 }
 
-/** Calculate the keys of a round in small pieces so the screen never freezes. */
-export async function prepare(from, to) {
+/** Calculate the sounds of these keys in small pieces so the screen never freezes. Call after unlock(). */
+export async function prepare(list) {
   if (!ctx) return;
-  for (let midi = from; midi <= to; midi++) {
+  for (const midi of new Set(list)) {
     if (buffers.has(midi)) continue;
     build(midi);
     await new Promise((done) => setTimeout(done, 0));
   }
 }
 
-// ---------- Clicks and timing for rhythm ----------
+// ---------- Clicks and timing ----------
 let scheduled = [], steady = null;
 
 /** Seconds on the clock that sounds are scheduled with. Without sound the normal clock is used. */
@@ -81,18 +81,18 @@ function schedule(buffer, at, gain, stopAt = null) {
   source.start(at);
   scheduled.push(source);
 }
-/** level: 2 = first beat of the bar, 1 = middle, 0 = the others */
-export function click(at, level) {
+/** first: the first beat of a bar, which is higher and louder */
+export function click(at, first) {
   if (!running()) return;
   if (!steady) {
     const rate = ctx.sampleRate, length = Math.floor(rate * 0.05);
-    steady = [1100, 1300, 1760].map((freq) => {
+    steady = [1100, 1760].map((freq) => {
       const buffer = ctx.createBuffer(1, length, rate), data = buffer.getChannelData(0);
       for (let i = 0; i < length; i++) data[i] = Math.sin((2 * Math.PI * freq * i) / rate) * Math.exp(-i / (rate * 0.009)) * Math.min(1, i / 20);
       return buffer;
     });
   }
-  schedule(steady[level], at, [0.5, 0.65, 0.95][level]);
+  schedule(steady[first ? 1 : 0], at, first ? 0.95 : 0.5);
 }
 /** gain: lower for the notes of a chord, so that together they don't get too loud */
 export function tone(midi, at, seconds, gain = 0.9) {

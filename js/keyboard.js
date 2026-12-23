@@ -1,6 +1,6 @@
 // On-screen keyboard. When the screen is too narrow, octaves are stacked in rows (highest on top)
 // so that keys stay wide enough for a finger and every octave stays visible.
-import { midiName } from "./notes.js";
+import { midiName } from "./naming.js";
 
 const isBlack = (midi) => [1, 3, 6, 8, 10].includes(midi % 12);
 const LETTERS = ["KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK"], BETWEEN = ["KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI"];
@@ -31,14 +31,6 @@ export class Keyboard {
     this.lo = Math.max(LOWEST, lo - (lo % 12));
     this.hi = Math.min(HIGHEST, Math.ceil(hi / 12) * 12);
     if (this.hi === this.lo) this.hi += 12;
-    this.layout();
-  }
-
-  /** Exactly one octave from a white key, for melodies. letters: the keys A to K of a computer play them. */
-  setWindow(from, letters = false) {
-    this.lo = from;
-    this.hi = from + 12;
-    this.letters = letters;
     this.layout();
   }
 
@@ -75,7 +67,6 @@ export class Keyboard {
       key.style.left = (black ? x * w - w * 0.31 : x * w) + "%";
       if (!black) x++;
       if (midi % 12 === 0) { const tag = document.createElement("span"); tag.textContent = midiName(midi); key.append(tag); }
-      if (this.letters && !black) { const tag = document.createElement("i"); tag.textContent = LETTERS[(x - 1) % LETTERS.length][3]; key.append(tag); }
       if (!this.keys.has(midi)) this.keys.set(midi, []);
       this.keys.get(midi).push(key);
       row.append(key);

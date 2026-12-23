@@ -1,15 +1,13 @@
-// How notes are named: Czech (c d e f g a h, fis, b) or English (C D E F G A B, F♯, B♭).
-// Kept on its own so that every other module can read it without importing each other.
-
+// The names of the keys: Czech (C, c, c¹, fis¹, b, h) or English (C2, C3, C4, F♯4, B♭3, B3).
 export let style = "czech";
 export const setNaming = (value) => { style = value === "english" ? "english" : "czech"; };
 
-/** A note without its octave. letter: 0 = c … 6 = h; acc: -2 … 2. Czech: fis, es, b. English: F♯, E♭, B♭. */
-export function pitchName(letter, acc = 0) {
-  const l = "cdefgah"[letter];
-  if (style === "english") return (l === "h" ? "B" : l.toUpperCase()) + (acc > 0 ? "♯".repeat(acc) : "♭".repeat(-acc));
-  if (acc > 0) return l + "is".repeat(acc);
-  if (acc === -1) return { e: "es", a: "as", h: "b" }[l] ?? l + "es";
-  if (acc === -2) return { e: "eses", a: "asas", h: "heses" }[l] ?? l + "eses";
-  return l;
+const CZECH = ["c", "cis", "d", "es", "e", "f", "fis", "g", "gis", "a", "b", "h"];
+const ENGLISH = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"];
+const RAISED = ["", "¹", "²", "³", "⁴", "⁵"];
+
+export function midiName(midi) {
+  const octave = Math.floor(midi / 12) - 1, key = midi % 12;            // c¹ = C4 = 60
+  if (style === "english") return ENGLISH[key] + octave;
+  return octave >= 3 ? CZECH[key] + (RAISED[octave - 3] ?? "") : CZECH[key][0].toUpperCase() + CZECH[key].slice(1);
 }

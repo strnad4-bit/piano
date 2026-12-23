@@ -2,7 +2,7 @@
   "id": "piano-practice",
   "name": "Piano practice",
   "short_name": "Piano",
-  "description": "Practise reading piano notes away from the piano.",
+  "description": "Play simple songs from notes, at your own pace or in tempo.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
