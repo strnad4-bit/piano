@@ -14,7 +14,7 @@ let pen = null;                                                             // m
 const nameWidth = (text) => { if (!pen) { pen = document.createElement("canvas").getContext("2d"); pen.font = '700 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; } return pen.measureText(text).width; };
 
 /**
- * staves: [{ clef: "T" | "B", events, faint }]. width: the pixels there are, to choose how many bars go in a row.
+ * staves: [{ clef: "T" | "B", events, faint, fingers }], with fingers from fingers.js or without. width: the pixels there are, to choose how many bars go in a row.
  * line: true draws one long line instead, for the player: its clefs and key signature are a picture of their own
  * (head), so that they can stay in place while the music moves.
  * Returns the picture and what is needed to mark notes and to find the place of a moment.
@@ -24,7 +24,7 @@ export function drawSong(song, staves, { width = 600, label = "", line = false }
   const room = (d) => Math.max(17, line ? 30 * (d / 12) ** 0.8 : 28 * (d / 12) ** 0.55);
   const grand = staves.some((s) => s.clef === "B"), all = [];
   for (const s of staves) for (const e of s.events) all.push({ e, clef: s.clef, faint: s.faint });
-  const info = new Map(all.map((x) => [x.e, { clef: x.clef, faint: x.faint }]));
+  const info = new Map(all.map((x) => [x.e, { clef: x.clef, faint: x.faint }])), numbered = staves.some((s) => s.fingers);
 
   // ---------- Stems, beams, heads beside each other, accidentals: all that doesn't depend on where a note is ----------
   const groups = [];
@@ -177,6 +177,35 @@ export function drawSong(song, staves, { width = 600, label = "", line = false }
     for (const e of g.events) info.get(e).tip = at(e) + s * push;
   }
 
+  // ---------- Finger numbers: above the melody, below the left hand, clear of stems, beams, brackets and ties ----------
+  for (const s of staves) {
+    if (!s.fingers) continue;
+    const inThird = new Map(thirds.filter((x) => x.clef === s.clef).flatMap((x) => x.events.map((e) => [e, x])));
+    let before = null;
+    s.events.forEach((e, n) => {
+      const f = s.fingers.get(e), i = info.get(e);
+      if (!f) { if (e.rest) before = null; return; }
+      const same = f.length > 1 && before?.f.join() === f.join() && before.notes === e.notes.map((x) => x.midi).join();      // the same chord again
+      before = { f, notes: e.notes.map((x) => x.midi).join() };
+      if (same) return;
+      const up = s.clef === "T", k = up ? -1 : 1, edge = up ? Math.min : Math.max, ys = e.notes.map((x) => yOf(s.clef, x.step));
+      let y = edge(up ? -4 : BASS + 44, edge(...ys) + 8 * k);
+      const group = i.group;
+      if (i.tip !== undefined && i.up === up) y = edge(y, i.tip + 4 * k);
+      if (group && i.up === up && e !== group.events[up ? 0 : group.events.length - 1]) {      // a slanted beam is higher beside the stem, over the number
+        const [a, b] = [group.events[0], group.events.at(-1)], slant = (info.get(b).tip - info.get(a).tip) / (place.get(b) - place.get(a));
+        y = edge(y, i.tip + slant * 9.5 * k + 3 * k);
+      }
+      if (i.up !== up && s.events[n + 1]?.tie) y = edge(y, edge(...ys) + 13 * k);
+      if (group && i.up === up && group.events.length === 3 && group.events.every((x) => x.d === 4)) y = edge(y, i.tip + 15 * k);
+      const third = inThird.get(e);
+      if (third && third.up === up) y = edge(y, edge(...third.events.map((x) => (x.rest ? yOf(s.clef, MIDDLE[s.clef]) + 14 * k : info.get(x).tip))) + 16 * k);
+      // The lowest key of a chord has the lowest number under it
+      const order = f.map((x, j) => j).sort((a, b) => (e.notes[a].step - e.notes[b].step) * k * -1);
+      i.fingers = order.map((j, m) => ({ text: f[j], y: up ? y - (order.length - 1 - m) * 11.5 : y + 9.5 + m * 11.5 }));
+    });
+  }
+
   // ---------- Down: the height of each row ----------
   let y = 0;
   rows.forEach((r) => {
@@ -185,11 +214,12 @@ export function drawSong(song, staves, { width = 600, label = "", line = false }
       const i = info.get(e);
       if (e.rest) continue;
       for (const n of e.notes) { const ny = yOf(i.clef, n.step); top = Math.min(top, ny - 7); bottom = Math.max(bottom, ny + 7); }
+      for (const f of i.fingers ?? []) { top = Math.min(top, f.y - 11); bottom = Math.max(bottom, f.y + 2); }
       if (i.tip !== undefined) { const beyond = i.bracket ? 16 : 3; top = Math.min(top, i.tip - beyond); bottom = Math.max(bottom, i.tip + beyond); }
     }
     r.top = top - 24;                                   // room for the chord names
     r.y = y - r.top;
-    r.bottom = bottom + 10;
+    r.bottom = bottom + (line && numbered ? 20 : 10);     // and in the moving line for the bar numbers, where fingers are above the notes
     y = r.y + r.bottom;
   });
   const H = y;
@@ -221,7 +251,7 @@ export function drawSong(song, staves, { width = 600, label = "", line = false }
     }
     if (n === 0) for (const s of staves) meter(g, line ? METER_ROOM / 2 + 2 : SIGN_X + keyWidth + 8, s.clef === "T" ? 0 : BASS, song.bars[0].meter);
     for (const k of r.bars) {
-      if (line && !song.bars[k].pickup) el("text", { class: "bar-number", x: bars[k].left + 3, y: -5 }, g).textContent = barNumber(k);
+      if (line && !song.bars[k].pickup) el("text", { class: "bar-number", x: bars[k].left + 3, y: numbered ? r.bottom - 5 : -5 }, g).textContent = barNumber(k);
       const last = k === song.bars.length - 1, x = bars[k].right;
       el("path", { class: "bar", d: `M ${last ? x - 5 : x},0 V ${low}` }, g);
       if (last) el("path", { class: "bar end", d: `M ${x - 1.5},0 V ${low}` }, g);
@@ -268,6 +298,7 @@ export function drawSong(song, staves, { width = 600, label = "", line = false }
       if (i.accs[k] !== null) accidental(head, i.accs[k], Math.min(...xs) - 14 - i.accCol[k] * 9, hy);
       return head;
     });
+    for (const f of i.fingers ?? []) el("text", { class: "finger", x, y: f.y }, g).textContent = f.text;
     marks.set(e, { g, heads });
   }
   for (const g of groups) {

@@ -3,7 +3,7 @@ import { h, fill, plural } from "./dom.js";
 import { setNaming } from "./naming.js";
 import { Model, dayOf, weekStart } from "./model.js";
 import { songPage, runSong, decode, encode, facts, bestOf } from "./song-play.js";
-import { allSongs, setBooks } from "./songs.js";
+import { allSongs, setBooks, kindOf, KIND_NAMES } from "./songs.js";
 import * as store from "./store.js";
 import * as sound from "./sound.js";
 import * as midi from "./midi.js";
@@ -69,15 +69,35 @@ function home() {
 }
 
 const LEVELS = ["", "Very easy", "Easy", "Medium", "Harder", "Hard"];
+const PLAYED = { new: "Not played yet", yes: "Already played" };
 const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 function songList() {
   const all = allSongs(), books = [...new Set(all.map((s) => s.book))], list = h("nav", { class: "list songs", "aria-label": "Songs" });
   const order = app.settings["song-order"] === "name" ? "name" : "level";
   const item = (song) => h("a", { class: "item", href: "#song/" + song.id },
     h("span", {}, song.title, h("small", {}, facts(song) + (books.length > 1 ? " · " + song.book : ""))), h("small", {}, bestOf(app.model, song) ?? ""));
+  // What to show: { book, kind, level, played }. A choice that no longer exists, like a book that was removed, counts as none.
+  const played = new Set(app.model.songs.map((e) => e.s)), count = (test) => all.filter(test).length;
+  const some = (names, test) => names.map((name) => [name, name, count((s) => test(s, name))]).filter(([, , n]) => n);
+  const filters = [
+    ["book", "Songbook", "All books", some(books.sort((a, b) => a.localeCompare(b, "cs")), (s, b) => s.book === b), (s, v) => s.book === v],
+    ["kind", "Kind of song", "All kinds", some(KIND_NAMES, (s, k) => kindOf(s) === k), (s, v) => kindOf(s) === v],
+    ["level", "Difficulty", "All levels", [1, 2, 3, 4, 5].map((l) => [String(l), LEVELS[l], count((s) => s.level === l)]).filter(([, , n]) => n), (s, v) => s.level === +v],
+    ["played", "Played", "Played or not", [["new", PLAYED.new, count((s) => !played.has(s.id))], ["yes", PLAYED.yes, count((s) => played.has(s.id))]], (s, v) => played.has(s.id) === (v === "yes")],
+  ];
+  const chosen = () => filters.map(([key, , , options, test]) => ({ value: app.settings["song-filter"]?.[key], options, test })).filter((f) => f.options.some(([v]) => v === f.value));
+  const boxes = filters.map(([key, title, none, options]) => h("select", { "aria-label": title, onchange: (e) => { save("song-filter", { ...app.settings["song-filter"], [key]: e.target.value }); draw(); } },
+    h("option", { value: "" }, none), options.map(([value, text, n]) => h("option", { value }, `${text} (${n})`))));
+  const field = h("input", { type: "search", "aria-label": "Find a song", value: search, oninput: (e) => { search = e.target.value; draw(); } });
+  const summary = h("p", { class: "soft found", role: "status" });
+  const everything = h("button", { type: "button", class: "quiet", onclick: () => { save("song-filter", {}); search = field.value = ""; draw(); } }, "Show all songs");
   const draw = () => {
-    const words = plain(search).split(/\s+/).filter(Boolean), found = all.filter((s) => { const t = plain(s.title); return words.every((w) => t.includes(w)); });
-    if (!found.length) return fill(list, h("p", { class: "soft" }, "No song has this in its name."));
+    const on = chosen(), here = all.filter((s) => on.every((f) => f.test(s, f.value)));
+    boxes.forEach((box, i) => { box.value = on.find((f) => f.options === filters[i][3])?.value ?? ""; box.classList.toggle("on", box.value !== ""); });
+    field.placeholder = `Find one of ${here.length} songs`;
+    const words = plain(search).split(/\s+/).filter(Boolean), found = here.filter((s) => { const t = plain(s.title); return words.every((w) => t.includes(w)); });
+    fill(summary, on.length || words.length ? [plural(found.length, "song"), everything] : null);
+    if (!found.length) return fill(list, h("p", { class: "soft" }, words.length ? "No song here has this in its name." : "No song fits all of these."));
     if (order === "name") return fill(list, [...found].sort((a, b) => a.title.localeCompare(b.title, "cs")).map(item));
     fill(list, [1, 2, 3, 4, 5].flatMap((level) => { const here = found.filter((s) => s.level === level); return here.length ? [h("h3", {}, LEVELS[level]), ...here.map(item)] : []; }));
   };
@@ -86,8 +106,9 @@ function songList() {
   return h("div", {},
     h("h2", { class: "songs-title" }, "Songs"),
     h("div", { class: "find" },
-      h("input", { type: "search", placeholder: `Find one of ${all.length} songs`, "aria-label": "Find a song", value: search, oninput: (e) => { search = e.target.value; draw(); } }),
+      field,
       h("div", { class: "order", role: "group", "aria-label": "Order" }, pick("level", "Easiest first"), pick("name", "A to Z"))),
+    h("div", { class: "filters" }, boxes), summary,
     list);
 }
 

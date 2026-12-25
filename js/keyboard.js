@@ -8,7 +8,7 @@ const LOWEST = 36, HIGHEST = 96;      // the 61 keys of the Yamaha
 
 export class Keyboard {
   constructor(host, { onPress, minKey = 42, maxKey = 68 } = {}) {
-    Object.assign(this, { host, minKey, maxKey, lo: 48, hi: 72, marks: new Map(), keys: new Map() });
+    Object.assign(this, { host, minKey, maxKey, lo: 48, hi: 72, marks: new Map(), fingers: new Map(), keys: new Map() });
     host.classList.add("keyboard");
     host.addEventListener("pointerdown", (e) => {
       const key = e.target.closest("[data-midi]");
@@ -48,7 +48,7 @@ export class Keyboard {
     for (let start = lo; start < hi; start += perRow * 12) list.unshift(this.row(start, Math.min(hi, start + perRow * 12), perRow));
     this.host.replaceChildren(...list);
     this.host.style.setProperty("--rows", list.length);
-    for (const [midi, cls] of this.marks) this.paint(midi, cls, true);
+    for (const [midi, cls] of this.marks) { this.paint(midi, cls, true); this.number(midi, this.fingers.get(midi)); }
   }
 
   row(from, to, perRow) {
@@ -76,15 +76,28 @@ export class Keyboard {
 
   /** The piano key that a computer key stands for: A to K are the white keys, the row above the black ones. */
   keyFor(code) {
-    const whites = [...this.keys.keys()].filter((m) => !isBlack(m)).sort((a, b) => a - b), i = LETTERS.indexOf(code), j = BETWEEN.indexOf(code);
+    const all = this.keys.size ? [...this.keys.keys()] : Array.from({ length: this.hi - this.lo + 1 }, (_, i) => this.lo + i);      // none while the keys are hidden
+    const whites = all.filter((m) => !isBlack(m)).sort((a, b) => a - b), i = LETTERS.indexOf(code), j = BETWEEN.indexOf(code);
     if (i >= 0) return whites[i] ?? null;
     return j >= 0 && whites[j + 1] - whites[j] === 2 ? whites[j] + 1 : null;
   }
   /** A short flash for a key that was not touched on the screen. */
   flash(midi) { this.paint(midi, "down", true); setTimeout(() => this.paint(midi, "down", false), 140); }
   paint(midi, cls, on) { for (const key of this.keys.get(midi) ?? []) key.classList.toggle(cls, on); }
-  mark(midi, cls) { this.unmark(midi); this.marks.set(midi, cls); this.paint(midi, cls, true); }
-  unmark(midi) { const cls = this.marks.get(midi); if (cls) { this.paint(midi, cls, false); this.marks.delete(midi); } }
+  /** The number of the finger on a key, or none. */
+  number(midi, finger) {
+    for (const key of this.keys.get(midi) ?? []) {
+      key.querySelector(".finger")?.remove();
+      if (finger) { const b = document.createElement("b"); b.className = "finger"; b.textContent = finger; key.append(b); }
+    }
+  }
+  mark(midi, cls, finger = null) { this.unmark(midi); this.marks.set(midi, cls); this.paint(midi, cls, true); if (finger) { this.fingers.set(midi, finger); this.number(midi, finger); } }
+  unmark(midi) {
+    const cls = this.marks.get(midi);
+    if (!cls) return;
+    this.paint(midi, cls, false); this.marks.delete(midi);
+    if (this.fingers.delete(midi)) this.number(midi, null);
+  }
   clear() { for (const midi of [...this.marks.keys()]) this.unmark(midi); }
   destroy() { this.observer.disconnect(); }
 }

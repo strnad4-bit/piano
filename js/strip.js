@@ -3,7 +3,7 @@
 import { h, fill } from "./dom.js";
 
 const START = 8;                                     // pixels before a touch counts as a swipe
-const LARGEST = 1.6, SMALLEST = 0.6, AHEAD = 290;    // size of the music; how much of it should be in view, in its own units
+const LARGEST = 1.6, LARGER = 2.1, SMALLEST = 0.5, AHEAD = 290;    // size of the music, also where the keys are hidden; how much of it should be in view, in its own units
 
 export class Strip {
   /** onGrab: a swipe begins. onDrop(x): it ends, with the place now under the mark. */
@@ -19,10 +19,10 @@ export class Strip {
     this.view.addEventListener("pointercancel", (e) => this.up(e, false));
   }
 
-  /** shown: a song drawn as one line. low, high: how far it can be moved. */
-  put(shown, width, height, low, high) {
+  /** shown: a song drawn as one line. low, high: how far it can be moved. wide: of the mark, in the units of the music. */
+  put(shown, width, height, low, high, { wide = 30, large = false } = {}) {
     const tall = shown.height, { head, headWidth } = shown;
-    this.scale = Math.max(SMALLEST, Math.min(LARGEST, height / tall, width / (headWidth + AHEAD)));
+    this.scale = Math.max(SMALLEST, Math.min(large ? LARGER : LARGEST, (height - 6) / tall, width / (headWidth + AHEAD)));
     this.mark = headWidth + Math.max(32, (width / this.scale - headWidth) * 0.12);
     Object.assign(this, { low, high });
     const size = (svg, w) => { svg.style.width = w * this.scale + "px"; svg.style.height = tall * this.scale + "px"; };
@@ -31,6 +31,7 @@ export class Strip {
     style.height = tall * this.scale + "px";
     style.setProperty("--mark", this.mark * this.scale + "px");
     style.setProperty("--unit", this.scale + "px");
+    style.setProperty("--wide", wide * this.scale + "px");
     fill(this.music, shown.svg); fill(this.head, head);
     this.move(this.x);
   }

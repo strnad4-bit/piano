@@ -278,7 +278,7 @@ export function moments(events, from, to) {
   return [...map.values()].sort((a, b) => a.t - b.t);
 }
 
-/** How long each note sounds, ties joined: [{ t, d, midi, hand }] for listening. */
+/** How long each note sounds, ties joined: [{ t, d, midi, hand, event }] for listening. */
 export function sounds(events) {
   const out = [], open = new Map();
   for (const e of [...events].sort((a, b) => a.t - b.t)) {
@@ -286,7 +286,7 @@ export function sounds(events) {
     for (const n of e.notes) {
       const key = e.hand + n.midi, last = open.get(key);
       if (e.tie && last && last.t + last.d === e.t) { last.d += e.d; continue; }
-      const s = { t: e.t, d: e.d, midi: n.midi, hand: e.hand };
+      const s = { t: e.t, d: e.d, midi: n.midi, hand: e.hand, event: e };
       out.push(s); open.set(key, s);
     }
   }
@@ -297,14 +297,24 @@ export function sounds(events) {
 const middle = (list) => { const s = [...list].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
 /**
+ * How far off a key may be, in ms, for each moment: allowed counts as right, up to reach it is early or late.
+ * It grows with the time between the notes, so that slow practice isn't harder than fast, and ends well before the next note.
+ */
+export function windows(list, tickMs) {
+  return list.map((m, i) => {
+    const gap = Math.min(i ? m.t - list[i - 1].t : Infinity, i < list.length - 1 ? list[i + 1].t - m.t : Infinity) * tickMs;
+    return { allowed: Math.min(450, Math.max(150, gap * 0.4)), reach: Math.min(800, Math.max(300, gap * 0.7)) };
+  });
+}
+
+/**
  * Judges a performance in tempo. list: moments(); presses: [{ t, midi }] in ms; start: when tick 0 sounded.
  * Every note gets right, early, late, wrong (another key at that moment) or missed; extra keys are listed too.
- * An even lead or lag is forgiven: it comes from the device or the way of playing, not from the rhythm.
+ * An even lead or lag is forgiven, where that helps: it comes from the device or the way of playing, not from the rhythm.
  */
 export function judgeSong(list, presses, start, tickMs) {
   const times = list.map((m) => start + m.t * tickMs);
-  const gap = times.map((t, i) => Math.min(i ? t - times[i - 1] : Infinity, i < times.length - 1 ? times[i + 1] - t : Infinity));
-  const reach = gap.map((g) => Math.min(650, Math.max(220, g * 0.6)));
+  const limits = windows(list, tickMs), reach = limits.map((w) => w.reach);
   const played = [...presses].sort((a, b) => a.t - b.t);
 
   const pair = (shift) => {
@@ -328,13 +338,16 @@ export function judgeSong(list, presses, start, tickMs) {
   const first = pair(0), offs = [];
   for (const [key, { p }] of first.chosen) offs.push(p.t - times[+key.split(":")[0]]);
   const lean = offs.length >= 4 ? middle(offs) : 0, shift = Math.max(-120, Math.min(120, lean));
-  const { chosen, left } = shift ? pair(shift) : first;
-
+  const plain = verdict(list, first, times, limits, 0, start, tickMs), moved = shift ? verdict(list, pair(shift), times, limits, shift, start, tickMs) : plain;
+  return { ...(moved.right > plain.right ? moved : plain), lean: Math.round(lean) };
+}
+/** What became of each note when all keys are moved by shift ms. */
+function verdict(list, { chosen, left }, times, limits, shift, start, tickMs) {
   const notes = [];
   list.forEach((m, i) => m.notes.forEach((n, j) => {
     const c = chosen.get(i + ":" + j);
     if (!c) { notes.push({ moment: m, note: n, state: "missed", off: null, got: null }); return; }
-    const off = Math.round(c.p.t - shift - times[i]), allowed = Math.min(160, Math.max(90, gap[i] * 0.25));
+    const off = Math.round(c.p.t - shift - times[i]), { allowed } = limits[i];
     notes.push({ moment: m, note: n, state: Math.abs(off) <= allowed ? "right" : off < 0 ? "early" : "late", off, got: c.p.midi });
   }));
   // A key that matched nothing, close to a note that nobody played, is a wrong key for that note
@@ -344,14 +357,14 @@ export function judgeSong(list, presses, start, tickMs) {
     for (const x of notes) {
       if (x.state !== "missed") continue;
       const i = list.indexOf(x.moment), off = Math.abs(p.t - shift - times[i]);
-      if (off <= reach[i] && (!best || off < best.off)) best = { off, x };
+      if (off <= limits[i].reach && (!best || off < best.off)) best = { off, x };
     }
     if (best) { best.x.state = "wrong"; best.x.got = p.midi; best.x.off = Math.round(p.t - shift - times[list.indexOf(best.x.moment)]); }
     else extra.push({ tick: (p.t - shift - start) / tickMs, midi: p.midi });
   }
   const end = (times.at(-1) ?? start) + 12 * tickMs;
   return {
-    notes, lean: Math.round(lean),
+    notes,
     extra: extra.filter((x) => start + x.tick * tickMs < end),
     right: notes.filter((n) => n.state === "right").length,
     keys: notes.filter((n) => ["right", "early", "late"].includes(n.state)).length,
@@ -359,6 +372,16 @@ export function judgeSong(list, presses, start, tickMs) {
 }
 
 // ---------- The list ----------
+/** Kinds of songs, told from the words about their origin, as "Moravian folk song" or "Karel Kryl": the first that fits. */
+const KINDS = [
+  ["Carols", /carol|jingle|nowell/i],
+  ["Slovak folk songs", /slovak.*(folk|children)/i],
+  ["Czech and Moravian folk songs", /(czech|moravian|silesian|bohemian|lachian|ostrava|prague).*(folk|ballad|children|dance|song)|^folk song/i],
+  ["Hymns, anthems and canons", /hymn|anthem|canon|mazurek/i],
+  ["Other folk songs and traditionals", /folk|traditional|spiritual|gospel|lullaby|french dance|english|author unknown|australian song|ancient/i],
+];
+export const COMPOSED = "Songs by known authors", KIND_NAMES = [...KINDS.map(([name]) => name), COMPOSED];
+export const kindOf = (song) => KINDS.find(([, words]) => words.test(song.origin))?.[0] ?? COMPOSED;
 let built = null, books = [];
 /** The songbooks opened on this device: [{ id, title, songs }]. A song with the id of a built-in one takes its place. */
 export function setBooks(list) { books = list; built = null; }

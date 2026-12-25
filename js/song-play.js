@@ -1,25 +1,27 @@
 // Songs: a song's page, and the song played at your own pace, in tempo, or listened to.
 import { h, fill, plural } from "./dom.js";
 import { Stage } from "./stage.js";
-import { songById, leftHand, LEFT_LEVELS, moments, sounds, judgeSong, keyName } from "./songs.js";
+import { songById, leftHand, LEFT_LEVELS, moments, sounds, windows, judgeSong, keyName } from "./songs.js";
+import { fingering } from "./fingers.js";
 import { drawSong } from "./song-draw.js";
 import { Strip } from "./strip.js";
 import { midiName } from "./naming.js";
 import * as sound from "./sound.js";
+import * as midi from "./midi.js";
 
 export const SPEEDS = [50, 70, 85, 100];
-const DEFAULTS = { hands: "R", level: 1, mode: "wait", speed: 70, hints: false, accompany: false };
+const DEFAULTS = { hands: "R", level: 1, mode: "wait", speed: 70, hints: true, fingers: true, accompany: false };
 const HANDS = { R: "right hand", L: "left hand", B: "both hands" };
 const IDLE = 15000;                                  // longer than this and you were probably doing something else
-const COUNT = 5;                                     // "in tempo" counts down from this
+const COUNT = 5;                                     // "in tempo" counts down from this, always at the song's full speed
 
-/** One go at a song in the address: "velvary.B2.t.70.0-12.01" */
-export const encode = (s) => `${s.id}.${s.hands}${s.level}.${s.mode[0]}.${s.speed}.${s.from}-${s.to}.${+s.hints}${+s.accompany}`;
+/** One go at a song in the address: "velvary.B2.t.70.0-12.011" */
+export const encode = (s) => `${s.id}.${s.hands}${s.level}.${s.mode[0]}.${s.speed}.${s.from}-${s.to}.${+s.hints}${+s.accompany}${+s.fingers}`;
 export function decode(text) {
-  const m = text?.match(/^([a-z0-9-]+)\.([RLB])([123])\.([wtl])\.(\d+)\.(\d+)-(\d+)\.([01])([01])$/), song = m && songById(m[1]);
+  const m = text?.match(/^([a-z0-9-]+)\.([RLB])([123])\.([wtl])\.(\d+)\.(\d+)-(\d+)\.([01])([01])([01])?$/), song = m && songById(m[1]);
   if (!song) return null;
   const last = song.bars.length - 1, from = Math.min(+m[6], last), to = Math.min(Math.max(+m[7], from), last);
-  return { id: song.id, song, hands: m[2], level: +m[3], mode: { w: "wait", t: "tempo", l: "listen" }[m[4]], speed: SPEEDS.includes(+m[5]) ? +m[5] : 70, from, to, hints: m[8] === "1", accompany: m[9] === "1" };
+  return { id: song.id, song, hands: m[2], level: +m[3], mode: { w: "wait", t: "tempo", l: "listen" }[m[4]], speed: SPEEDS.includes(+m[5]) ? +m[5] : 70, from, to, hints: m[8] === "1", accompany: m[9] === "1", fingers: m[10] !== "0" };
 }
 
 const barName = (song, k) => (song.bars[k].pickup ? "Upbeat" : "Bar " + (k + (song.pickup ? 0 : 1)));
@@ -37,18 +39,22 @@ export function bestOf(model, song) {
   return mine.length ? "Started" : null;
 }
 
-/** The staves to draw: a hand that the app plays, or that is only there to follow, is faint. */
-const stavesOf = (song, left, hands, together) => (hands === "R" && !together ? [{ clef: "T", events: song.right }]
-  : [{ clef: "T", events: song.right, faint: hands === "L" }, { clef: "B", events: left, faint: hands === "R" }]);
+/** The staves to draw: a hand that the app plays, or that is only there to follow, is faint. The others can have finger numbers. */
+function stavesOf(song, left, hands, together, numbers) {
+  const right = { clef: "T", events: song.right, faint: hands === "L" }, low = { clef: "B", events: left, faint: hands === "R" };
+  if (numbers) for (const [s, hand] of [[right, "R"], [low, "L"]]) if (!s.faint) s.fingers = fingering(s.events, hand);
+  return hands === "R" && !together ? [right] : [right, low];
+}
 
 // ---------- A song's page: what to play and how ----------
 export function songPage(app, id, { page, back, go }) {
   const song = songById(id);
   if (!song) return go("");
-  const last = { ...DEFAULTS, ...(app.settings["song-setup"] ?? {}) }, s = { ...last, id, from: 0, to: song.bars.length - 1 };
+  // Finger numbers came with version 16, together with marked keys: a choice saved before that has neither
+  const saved = app.settings["song-setup"], last = { ...DEFAULTS, ...saved, ...(saved && saved.fingers === undefined ? { hints: true } : {}) }, s = { ...last, id, from: 0, to: song.bars.length - 1 };
   if (!song.chords) Object.assign(s, { hands: "R", accompany: false });      // no chords, no left hand: the choice for other songs stays as it was
   const kept = () => (song.chords ? s : last);
-  const remember = () => app.save("song-setup", { hands: kept().hands, level: s.level, mode: s.mode, speed: s.speed, hints: s.hints, accompany: kept().accompany });
+  const remember = () => app.save("song-setup", { hands: kept().hands, level: s.level, mode: s.mode, speed: s.speed, hints: s.hints, fingers: s.fingers, accompany: kept().accompany });
   const group = (key, title, list) => h("fieldset", {}, h("legend", {}, title), h("div", { class: list.length > 3 ? "options four" : "options" },
     list.map(([value, text, note]) => h("label", {}, h("input", { type: "radio", name: key, value, checked: String(s[key]) === String(value), onchange: () => { s[key] = typeof s[key] === "number" ? +value : value; remember(); update(); } }),
       h("span", {}, text, note ? h("small", {}, note) : null)))));
@@ -63,7 +69,7 @@ export function songPage(app, id, { page, back, go }) {
   const speed = group("speed", "Speed", SPEEDS.map((sp) => [sp, sp + "%", Math.round((song.bpm * sp) / 100) + " a minute"]));
   const from = pick("from"), to = pick("to");
   const bars = h("fieldset", {}, h("legend", {}, "Bars"), h("div", { class: "range" }, from, h("span", {}, "to"), to));
-  const hints = check("hints", "Mark the keys to press"), accompany = check("accompany", "The app plays the other hand");
+  const hints = check("hints", "Mark the keys to press"), numbers = check("fingers", "Show which finger plays each note"), accompany = check("accompany", "The app plays the other hand");
   const preview = h("div", { class: "song-preview" });
 
   const together = () => s.accompany && s.mode !== "wait" && s.hands !== "B";
@@ -81,7 +87,7 @@ export function songPage(app, id, { page, back, go }) {
   function draw() {
     const width = preview.clientWidth;
     if (!width) return;
-    const shown = drawSong(song, stavesOf(song, leftHand(song, s.level), s.hands, together()), { width, label: `${song.title}, ${HANDS[s.hands]}` });
+    const shown = drawSong(song, stavesOf(song, leftHand(song, s.level), s.hands, together(), s.fingers), { width, label: `${song.title}, ${HANDS[s.hands]}` });
     shown.bars.forEach((b, k) => b.box.classList.toggle("chosen", (s.from > 0 || s.to < song.bars.length - 1) && k >= s.from && k <= s.to));
     fill(preview, shown.svg);
   }
@@ -89,7 +95,7 @@ export function songPage(app, id, { page, back, go }) {
   page(back(song.title),
     h("p", { class: "soft" }, `${song.origin} · ${facts(song)} · page ${song.page} of ${song.book}`),
     bestOf(app.model, song) ? h("p", {}, "Best so far: " + bestOf(app.model, song).replace(/^Best in tempo: /, "in tempo, ") + ".") : null,
-    hands, level, mode, speed, bars, hints, accompany,
+    hands, level, mode, speed, bars, hints, numbers, accompany,
     h("button", { type: "button", class: "main big", onclick: () => go("play/" + encode(s)) }, "Start"),
     preview);
   update();
@@ -100,18 +106,19 @@ export function songPage(app, id, { page, back, go }) {
 
 // ---------- Playing ----------
 /**
- * The click and the notes on the sound clock, after some beats of counting (count).
+ * The click and the notes on the sound clock, after some beats of counting (count). The counting is as fast as the song
+ * at full speed (full), so that it doesn't take longer when practising slowly.
  * onCount gets the beats left. onTime and onFrame get the place in the song in ticks (before the first bar while it
  * counts): onTime steadily, onFrame for each picture on the screen. onEnd gets when tick 0 sounded, in the time of key
  * presses. place() tells the place right now.
  */
-function clock(song, from, to, bpm, { count, tones, onCount, onTime, onFrame, onEnd, onBreak }) {
+function clock(song, from, to, bpm, { count, full, tones, onCount, onTime, onFrame, onEnd, onBreak }) {
   const beat = song.bars[from].meter.beat, tick = 60 / bpm / song.meter.beat, t0 = song.bars[from].start, end = song.bars[to].start + song.bars[to].length;
   // An upbeat that is no whole beat starts between two clicks: off is what is left of its beat, and the counting ends that much sooner
-  const off = (b) => (b.pickup ? b.length % b.meter.beat : 0), lead = count * beat - off(song.bars[from]);
-  const audible = sound.running(), zero = sound.now() + 0.25, heard = sound.outputDelay() / 1000 / tick;
-  const at = (t) => zero + (lead + t - t0) * tick;
-  for (let c = 0; c < count; c++) sound.click(zero + c * beat * tick, false);
+  const off = (b) => (b.pickup ? b.length % b.meter.beat : 0), pulse = beat * 60 / full / song.meter.beat, lead = count * pulse - off(song.bars[from]) * pulse / beat;      // in seconds
+  const audible = sound.running(), zero = sound.now() + 0.25, heard = sound.outputDelay() / 1000;
+  const at = (t) => zero + lead + (t - t0) * tick;
+  for (let c = 0; c < count; c++) sound.click(zero + c * pulse, false);
   for (let k = from; k <= to; k++) {
     const b = song.bars[k];
     for (let x = off(b); x < b.length; x += b.meter.beat) sound.click(at(b.start + x), x === 0 && !b.pickup);
@@ -121,15 +128,16 @@ function clock(song, from, to, bpm, { count, tones, onCount, onTime, onFrame, on
   const seen = [];
   let toTaps = Infinity, counted = -1, frame = 0;
   const look = () => { seen.push(sound.toTapTime()); if (seen.length > 100) seen.shift(); toTaps = Math.min(...seen); };
-  const place = () => ((performance.now() - toTaps) / 1000 - zero) / tick - heard - lead + t0;
+  const gone = () => (performance.now() - toTaps) / 1000 - zero - heard;                 // seconds since the first click was heard
+  const place = () => (gone() - lead) / tick + t0;
   const stop = () => { clearInterval(timer); cancelAnimationFrame(frame); sound.stopScheduled(); };
   const timer = setInterval(() => {
     if (document.hidden || sound.running() !== audible) { stop(); return onBreak(); }
     look();
-    const t = place(), c = Math.floor((t - t0 + lead) / beat);
+    const t = place(), c = Math.floor(gone() / pulse);
     if (c !== counted && c >= 0) { counted = c; if (c <= count) onCount(count - c); }
     onTime(t);
-    if (t >= end + 3) { stop(); onEnd({ start: toTaps + (zero + (lead - t0) * tick) * 1000, tickMs: tick * 1000 }); }
+    if (t >= end + 3) { stop(); onEnd({ start: toTaps + (zero + lead - t0 * tick) * 1000, tickMs: tick * 1000 }); }
   }, 15);
   look();
   const paint = () => { onFrame(place()); frame = requestAnimationFrame(paint); };
@@ -139,10 +147,11 @@ function clock(song, from, to, bpm, { count, tones, onCount, onTime, onFrame, on
 
 /** The screen for one go at a song. leave: back to the song's page; again(setup): a go with other choices. */
 export function runSong(app, root, setup, { leave, again }) {
-  const { song, hands, level, mode, from, to, hints } = setup;
+  const { song, hands, level, mode, from, to, hints, fingers } = setup;
   const left = leftHand(song, level), together = setup.accompany && mode !== "wait" && hands !== "B";
   const mine = [...(hands !== "L" ? song.right : []), ...(hands !== "R" ? left : [])], others = together ? (hands === "R" ? left : song.right) : [];
-  const staves = stavesOf(song, left, hands, together);
+  const staves = stavesOf(song, left, hands, together, fingers);
+  const fingerOf = (e, midi) => staves.find((s) => s.fingers?.has(e))?.fingers.get(e)[e.notes.findIndex((n) => n.midi === midi)] ?? null;
   const all = moments(mine, from, to), barOf = (m) => m.notes[0].event.bar, sizeOf = (ms) => ms.reduce((n, m) => n + m.notes.length, 0);
   const heard = sounds(mode === "listen" ? [...mine, ...others] : others).filter((s) => s.t >= song.bars[from].start && s.t < song.bars[to].start + song.bars[to].length);
   const bpm = Math.round((song.bpm * setup.speed) / 100), tickMs = 60000 / bpm / song.meter.beat, tEnd = song.bars[to].start + song.bars[to].length;
@@ -152,7 +161,8 @@ export function runSong(app, root, setup, { leave, again }) {
   let list = all, first = from, presses = [], songT = -Infinity;                   // in tempo: from which bar this go started, and its moments
   const states = new Map();                            // event → class of each of its notes
 
-  const stage = new Stage(root, { onQuit: leave, onPress: press, lit: hints || mode === "listen" });
+  const stage = new Stage(root, { onQuit: leave, onPress: press, lit: hints || mode === "listen", bare: Boolean(app.settings["keys-hidden"]), onBare: (on) => { app.save("keys-hidden", on); rebuild(); } });
+  const limits = new Map(windows(all, tickMs).map((w, i) => [all[i], w]));          // how early or late each moment may be played
   const strip = new Strip({ onGrab: grab, onDrop: drop });
   stage.title.textContent = song.title;
   const keysShown = [...mine, ...(mode === "listen" ? others : [])].filter((e) => e.bar >= from && e.bar <= to).flatMap((e) => e.notes.map((n) => n.midi));
@@ -177,6 +187,7 @@ export function runSong(app, root, setup, { leave, again }) {
     stage.press(m, e.timeStamp, "screen");
   };
   document.addEventListener("keydown", typed);
+  stage.stops.push(midi.onStatus(() => { if (stage.bare) rebuild(); }));        // a keyboard was plugged in or out: the words change
   // Practice time, without the minutes when nobody plays
   let tick = performance.now();
   const timeClock = setInterval(() => {
@@ -205,12 +216,18 @@ export function runSong(app, root, setup, { leave, again }) {
     } else {
       shown = drawSong(song, staves, { line: true, label });
       if (strip.view.parentNode !== stage.staff) fill(stage.staff, strip.view);
-      strip.put(shown, width, height, xOf(song.bars[from].start), all.length ? xOf(all.at(-1).t) : 0);
+      strip.put(shown, width, height, xOf(song.bars[from].start), all.length ? xOf(all.at(-1).t) : 0, { wide: markWidth(), large: stage.bare });
       strip.show(xOf(phase === "wait" ? all[k].t : phase === "play" || phase === "listen" ? Math.max(songT, song.bars[first].start) : song.bars[first].start));
     }
     for (const [e, list] of states) list.forEach((cls, i) => { if (cls) shown.marks.get(e)?.heads[i]?.classList.add(cls); });
   }
   const xOf = (t) => shown.xAt(t).x;
+  /** The bar in the music: in tempo as wide as the timing allows, so that a note counts while it is inside. */
+  function markWidth() {
+    if (mode !== "tempo" || !all.length) return 30;
+    const wide = all.map((m) => { const by = limits.get(m).allowed / tickMs; return xOf(m.t + by) - xOf(m.t - by); }).sort((a, b) => a - b);
+    return Math.max(34, Math.min(60, wide[Math.floor(wide.length / 2)] + 13));                // 13: a note head
+  }
   function setPhase(next) {
     const other = (phase === "done") !== (next === "done");
     phase = next;
@@ -231,16 +248,25 @@ export function runSong(app, root, setup, { leave, again }) {
     for (const [e, list] of states) list.forEach((cls, i) => { if (cls) shown?.marks.get(e)?.heads[i]?.classList.remove(cls); });
     states.clear();
   }
+  /** What to do when nothing can be played: the keys are hidden and no keyboard is connected. */
+  const unplugged = () => (stage.bare && midi.status.state !== "connected" ? "No keyboard is connected. Press Show keys to play on the screen." : null);
   const progress = (part) => { stage.bar.style.width = Math.max(0, Math.min(1, part)) * 100 + "%"; };
-  /** Lights exactly these keys, and leaves the green and red ones alone. */
-  function light(midis) {
-    const { marks } = stage.board;
-    for (const [m, cls] of marks) if (cls === "target" && !midis.has(m)) stage.board.unmark(m);
-    for (const m of midis) if (!marks.has(m)) stage.board.mark(m, "target");
+  /** Lights exactly these keys (key → finger), and leaves the green and red ones alone. */
+  function light(keys) {
+    const { marks, fingers } = stage.board;
+    for (const [m, cls] of marks) if (cls === "target" && (!keys.has(m) || (fingers.get(m) ?? null) !== keys.get(m))) stage.board.unmark(m);
+    for (const [m, finger] of keys) if (!marks.has(m)) stage.board.mark(m, "target", finger);
   }
+  const keysOf = (notes) => new Map(notes.map((n) => [n.midi, fingerOf(n.event, n.midi)]));
   function flash(midi, cls, ms) {
     stage.board.mark(midi, cls);
     stage.after(ms, () => { if (stage.board.marks.get(midi) === cls) stage.board.unmark(midi); });
+  }
+
+  /** The keys were hidden or shown: the music gets its new size by itself, the words follow here. */
+  function rebuild() {
+    if (phase === "wait") startWait(k);
+    else if (phase === "ready") readyTempo(first);
   }
 
   // ---------- Going back or forward ----------
@@ -312,24 +338,25 @@ export function runSong(app, root, setup, { leave, again }) {
     k = at;
     stage.showBoard();
     setPhase("wait");
-    stage.say(hints ? "Play the marked keys." : "Play the notes as they come.", "", "The song waits for you. Swipe the music to go back.");
+    stage.say(hints && !stage.bare ? "Play the marked keys." : "Play the notes as they come.", "", unplugged() ?? "The song waits for you. Swipe the music to go back.");
     showMoment();
   }
   function showMoment() {
     pressed = new Set(); misses = 0;
     stage.board.clear();
     for (const n of all[k].notes) setState(n, "now");
-    if (hints) light(new Set(all[k].notes.map((n) => n.midi)));
+    if (hints) light(keysOf(all[k].notes));
     strip.show(xOf(all[k].t), true);
     progress(k / all.length);
   }
   function pressWait(midi) {
     const m = all[k];
     if (!m.notes.some((n) => n.midi === midi)) {
+      const left = m.notes.filter((n) => !pressed.has(n.midi));
       misses++;
       flash(midi, "wrong", 500);
-      stage.say(`That was ${midiName(midi)}.` + (misses >= 2 ? " The marked key is the right one." : ""), "bad");
-      if (misses >= 2) for (const n of m.notes) if (!pressed.has(n.midi)) stage.board.mark(n.midi, "target");
+      stage.say(`That was ${midiName(midi)}.` + (misses < 2 ? "" : stage.bare ? ` Play ${left.map((n) => midiName(n.midi)).join(" and ")}.` : " The marked key is the right one."), "bad");
+      if (misses >= 2) for (const n of left) stage.board.mark(n.midi, "target", fingerOf(n.event, n.midi));
       return;
     }
     pressed.add(midi);
@@ -355,7 +382,7 @@ export function runSong(app, root, setup, { leave, again }) {
   // ---------- In tempo ----------
   function readyTempo(bar = from, note = "") {
     first = bar;
-    while (!(list = moments(mine, first, to)).length) first--;              // the last bars can be only rests for this hand
+    while (!(list = all.filter((m) => barOf(m) >= first)).length) first--;     // the last bars can be only rests for this hand
     presses = []; songT = -Infinity;
     stage.showBoard();
     setPhase("ready");
@@ -364,7 +391,7 @@ export function runSong(app, root, setup, { leave, again }) {
     if (hints) light(due(-Infinity));
     strip.show(xOf(song.bars[first].start), true);
     progress((song.bars[first].start - song.bars[from].start) / (tEnd - song.bars[from].start));
-    stage.say(note + (first > from ? `From ${barName(song, first).toLowerCase()}. ` : "") + "Press any key to start.", "", `It counts down from ${COUNT} first. Swipe the music to go back.`);
+    stage.say(note + (first > from ? `From ${barName(song, first).toLowerCase()}. ` : "") + "Press any key to start.", "", unplugged() ?? `It counts down from ${COUNT} first. A note counts while it is inside the bar. Swipe the music to go back.`);
   }
   async function startTempo() {
     const id = ++run;
@@ -375,7 +402,7 @@ export function runSong(app, root, setup, { leave, again }) {
     phase = "play"; presses = []; songT = -Infinity;
     const number = h("b", { class: "beat" });
     player = clock(song, first, to, bpm, {
-      count: COUNT, tones: heard,
+      count: COUNT, full: song.bpm, tones: heard,
       onCount: (n) => { if (n === COUNT) fill(stage.message, number, "Get ready"); number.textContent = n; if (!n) stage.say("Keep going, even after a slip."); },
       onTime: (t) => { songT = t; if (hints) light(due(t)); },
       onFrame: follow,
@@ -388,22 +415,22 @@ export function runSong(app, root, setup, { leave, again }) {
     strip.show(xOf(Math.max(song.bars[first].start, Math.min(t, tEnd - 0.01))));
     progress((t - song.bars[from].start) / (tEnd - song.bars[from].start));
   }
-  /** The keys to press about now: from half-way after the notes before. They go dark in between, so that a repeated key can be seen. */
+  /** The keys to press about now, with their fingers: from half-way after the notes before. They go dark in between, so that a repeated key can be seen. */
   function due(t) {
-    const out = new Set();
+    const out = new Map();
     list.forEach((m, i) => {
       const before = i ? m.t - list[i - 1].t : Infinity, after = (list[i + 1]?.t ?? tEnd) - m.t;
       if (t < m.t - Math.min(18, before * 0.5) && !(i === 0 && t < m.t)) return;
-      if (t < m.t + after * 0.35) for (const n of m.notes) if (!stateOf(n)) out.add(n.midi);
+      if (t < m.t + after * 0.35) for (const n of m.notes) if (!stateOf(n)) out.set(n.midi, fingerOf(n.event, n.midi));
     });
     return out;
   }
-  /** A quick sign while playing: the note turns green if it was the right key about now. The full verdict comes at the end. */
+  /** A quick sign while playing: the note turns green inside the bar, yellow just outside it. The full verdict comes at the end. */
   function live(midi) {
-    const now = player.place(), off = (m) => Math.abs(m.t - now) * tickMs;
-    const near = list.filter((m) => off(m) < 250 && m.notes.some((n) => n.midi === midi && !stateOf(n))).sort((a, b) => off(a) - off(b))[0];
+    const now = player.place(), off = (m) => Math.abs(m.t - now) * tickMs, open = (n) => n.midi === midi && stateOf(n) !== "right";
+    const near = list.filter((m) => off(m) <= limits.get(m).reach && m.notes.some(open)).sort((a, b) => off(a) - off(b))[0];
     if (!near) return flash(midi, "wrong", 300);
-    setState(near.notes.find((n) => n.midi === midi), "right");
+    setState(near.notes.find(open), off(near) <= limits.get(near).allowed ? "right" : "near");
     flash(midi, "right", 200);
   }
   function finishTempo(timing) {
@@ -433,8 +460,8 @@ export function runSong(app, root, setup, { leave, again }) {
     phase = "listen";
     const end = (text) => finish(text, "", [["Again", () => begin(from)], ["Play it", () => again({ ...setup, mode: "wait" })], ["Back", leave]]);
     player = clock(song, first, to, bpm, {
-      count: 2, tones: heard, onCount: () => {},
-      onTime: (t) => { songT = t; light(new Set(heard.filter((s) => s.t <= t && t < s.t + s.d * 0.85).map((s) => s.midi))); },
+      count: 2, full: song.bpm, tones: heard, onCount: () => {},
+      onTime: (t) => { songT = t; light(new Map(heard.filter((s) => s.t <= t && t < s.t + s.d * 0.85).map((s) => [s.midi, fingerOf(s.event, s.midi)]))); },
       onFrame: follow,
       onEnd: () => end("That was the end."),
       onBreak: () => end("That was interrupted."),

@@ -7,20 +7,25 @@ import * as midi from "./midi.js";
 const FINGER = 42, LOOK = 20;            // the narrowest white key in pixels: to press on the screen, or only to look at
 
 export class Stage {
-  /** lit: the keys on the screen show what to press, so they stay large with a connected keyboard too. */
-  constructor(root, { onPress, onQuit, lit = false }) {
+  /**
+   * lit: the keys on the screen show what to press, so they stay large with a connected keyboard too.
+   * bare: without the keys, for more room for the music; onBare is told when the player changes that.
+   */
+  constructor(root, { onPress, onQuit, lit = false, bare = false, onBare }) {
     this.onPress = onPress;
-    this.lit = lit;
+    Object.assign(this, { lit, bare });
     this.title = h("span", { class: "round-title" });
     this.bar = h("div", { class: "bar-fill" });
     this.staff = h("div", { class: "staff-card" });
     this.message = h("p", { class: "message", role: "status" });
     this.keys = h("div");
     this.box = h("div", { class: "pad", hidden: true });          // buttons in place of the keys
-    fill(root, h("div", { class: "stage" },
+    this.toggle = h("button", { type: "button", class: "quiet", onclick: () => { this.bare = !this.bare; this.showBare(); this.showBoard(); onBare?.(this.bare); this.toggle.blur(); } });
+    this.frame = h("div", { class: "stage" },
       h("header", {}, h("button", { type: "button", class: "quiet", onclick: onQuit }, "Stop"), this.title,
-        h("div", { class: "bar-track", "aria-hidden": "true" }, this.bar)),
-      this.staff, h("div", { class: "under" }, this.message), this.keys, this.box));
+        h("div", { class: "bar-track", "aria-hidden": "true" }, this.bar), this.toggle),
+      this.staff, h("div", { class: "under" }, this.message), this.keys, this.box);
+    fill(root, this.frame);
     this.board = new Keyboard(this.keys, { onPress: (m, t) => this.press(m, t, "screen") });
     this.timers = new Set();
     this.stops = [midi.onKey((m, t) => this.press(m, t, "keys")), midi.onStatus(() => this.showKeys())];
@@ -28,7 +33,9 @@ export class Stage {
     document.addEventListener("visibilitychange", this.seen);
     this.keepAwake();
     this.showKeys();
+    this.showBare(); this.showBoard();
   }
+  showBare() { this.toggle.textContent = this.bare ? "Show keys" : "Hide keys"; this.frame.classList.toggle("bare", this.bare); }
   showKeys() {
     const connected = midi.status.state === "connected";
     this.keys.classList.toggle("small", connected && !this.lit);
@@ -48,12 +55,12 @@ export class Stage {
   /** Buttons in place of the keys: [[text, action, main]]. They start working after a moment, because you may still be playing. */
   choose(list, wait = 500) {
     const buttons = list.map(([text, action, main]) => h("button", { type: "button", class: main ? "main" : null, disabled: wait > 0, onclick: action }, text));
-    this.keys.hidden = true; this.box.hidden = false;
+    this.keys.hidden = this.toggle.hidden = true; this.box.hidden = false;
     fill(this.box, h("div", { class: "choices" }, buttons));
     const ready = () => { for (const b of buttons) b.disabled = false; buttons.find((b) => b.classList.contains("main"))?.focus({ preventScroll: true }); };
     if (wait) this.after(wait, ready); else ready();
   }
-  showBoard() { this.box.hidden = true; this.keys.hidden = false; }
+  showBoard() { this.box.hidden = true; this.keys.hidden = this.bare; this.toggle.hidden = false; }
   after(ms, fn) { const id = setTimeout(() => { this.timers.delete(id); if (!this.closed) fn(); }, ms); this.timers.add(id); }
   close() {
     if (this.closed) return;
